@@ -82,6 +82,10 @@ function showPage(pageName) {
     if (history.replaceState) history.replaceState(null, "", `#${selected}`);
     window.scrollTo({ top: 0, behavior: "smooth" });
     if (selected === "prayers") updatePrayerPage();
+    // Load the expensive global leaderboard only when the user opens its page.
+    if (selected === "leaderboard" && auth.currentUser?.uid) {
+        loadWeeklyLeaderboard(auth.currentUser.uid);
+    }
 }
 document.querySelectorAll(".nav-link[data-page], .mobile-nav-link[data-page]").forEach(link => {
     link.addEventListener("click", event => {
@@ -4901,8 +4905,8 @@ function formatChallengeTime(seconds) {
 }
 
 async function loadCommunityFeatures(uid) {
-    await runDashboardFeature("weekly leaderboard", () => loadWeeklyLeaderboard(uid));
-    await runDashboardFeature("leaderboard updates", async () => initStudyLeaderboardUpdates(uid));
+    // Avoid downloading every member's full study history during sign-in.
+    // The leaderboard is loaded on demand when its page is opened.
     await Promise.all([
         runDashboardFeature("study rooms", () => initStudyRooms(uid)),
         runDashboardFeature("leagues", () => loadMyLeagues()),
@@ -4990,10 +4994,64 @@ async function joinChallenge(uid, challenge) {
     }
 }
 
+let leaderboardCache = null;
+let leaderboardCacheAt = 0;
+let leaderboardLoadPromise = null;
+let studyLeaderboardUnsubscribers = [];
+let studyLeaderboardUid = null;
+let studyLeaderboardRefreshTimer = null;
+const LEADERBOARD_CACHE_TTL = 10 * 60 * 1000;
+
+function renderWeeklyLeaderboard(ranked, currentUid) {
+    const list = document.getElementById("leaderboardList");
+    if (!list) return;
+    list.replaceChildren();
+    if (!ranked.length) {
+        const empty = document.createElement("p");
+        empty.className = "community-loading";
+        empty.textContent = "No completed sessions yet. Be the first to get on the all-time board!";
+        list.append(empty);
+        return;
+    }
+    ranked.forEach((member, index) => {
+        const row = document.createElement("div");
+        row.className = `leaderboard-row${member.uid === currentUid ? " is-current-user" : ""}`;
+        const left = document.createElement("div");
+        left.className = "leaderboard-member";
+        const rank = document.createElement("span");
+        rank.className = `leaderboard-rank rank-${index + 1}`;
+        rank.textContent = String(index + 1).padStart(2, "0");
+        const name = document.createElement("strong");
+        name.textContent = member.username + (member.uid === currentUid ? " (YOU)" : "");
+        left.append(rank, name);
+        const time = document.createElement("strong");
+        time.className = "leaderboard-time";
+        time.textContent = `${formatStudyDuration(member.stats.totalSeconds)} total`;
+        time.title = `${member.stats.completedSessions} completed sessions · ${member.stats.studyDays} study days`;
+        row.append(left, time);
+        list.append(row);
+    });
+}
+
 async function loadWeeklyLeaderboard(currentUid) {
     if (auth.currentUser?.uid !== currentUid) return;
     const list = document.getElementById("leaderboardList");
-    try {
+    if (!list) return;
+
+    if (leaderboardCache && Date.now() - leaderboardCacheAt < LEADERBOARD_CACHE_TTL) {
+        renderWeeklyLeaderboard(leaderboardCache, currentUid);
+        return;
+    }
+    if (leaderboardLoadPromise) {
+        await leaderboardLoadPromise;
+        if (auth.currentUser?.uid === currentUid && leaderboardCache) {
+            renderWeeklyLeaderboard(leaderboardCache, currentUid);
+        }
+        return;
+    }
+
+    list.textContent = "Loading leaderboard...";
+    leaderboardLoadPromise = (async () => {
         const [sessionsSnapshot, roomSessionsSnapshot, profilesSnapshot] = await Promise.all([
             runFirestoreOperation("read studySessions for the global leaderboard", () => getDocs(collection(db, "studySessions"))),
             runFirestoreOperation("read studyRoomCompletions for the global leaderboard", () => getDocs(collection(db, "studyRoomCompletions"))),
@@ -5021,69 +5079,36 @@ async function loadWeeklyLeaderboard(currentUid) {
                 stats
             };
         }).sort((a, b) => b.stats.totalSeconds - a.stats.totalSeconds || a.username.localeCompare(b.username)).slice(0, 10);
-        list.replaceChildren();
-        if (!ranked.length) {
-            const empty = document.createElement("p");
-            empty.className = "community-loading";
-            empty.textContent = "No completed sessions yet. Be the first to get on the all-time board!";
-            list.append(empty);
-            return;
+
+        if (auth.currentUser?.uid === currentUid) {
+            leaderboardCache = ranked;
+            leaderboardCacheAt = Date.now();
+            renderWeeklyLeaderboard(ranked, currentUid);
         }
-        ranked.forEach((member, index) => {
-            const row = document.createElement("div");
-            row.className = `leaderboard-row${member.uid === currentUid ? " is-current-user" : ""}`;
-            const left = document.createElement("div");
-            left.className = "leaderboard-member";
-            const rank = document.createElement("span");
-            rank.className = `leaderboard-rank rank-${index + 1}`;
-            rank.textContent = String(index + 1).padStart(2, "0");
-            const name = document.createElement("strong");
-            name.textContent = member.username + (member.uid === currentUid ? " (YOU)" : "");
-            left.append(rank, name);
-            const time = document.createElement("strong");
-            time.className = "leaderboard-time";
-            time.textContent = `${formatStudyDuration(member.stats.totalSeconds)} total`;
-            time.title = `${member.stats.completedSessions} completed sessions · ${member.stats.studyDays} study days`;
-            row.append(left, time);
-            list.append(row);
-        });
+    })();
+
+    try {
+        await leaderboardLoadPromise;
     } catch (error) {
         console.error("Could not load leaderboard:", error);
-        list.textContent = `Could not load leaderboard (${error.code || "error"}).`;
+        if (auth.currentUser?.uid === currentUid) {
+            list.textContent = `Could not load leaderboard (${error.code || "error"}).`;
+        }
+    } finally {
+        leaderboardLoadPromise = null;
     }
 }
 
-let studyLeaderboardUnsubscribers = [];
-let studyLeaderboardUid = null;
-let studyLeaderboardRefreshTimer = null;
-
 function stopStudyLeaderboardUpdates() {
-    studyLeaderboardUnsubscribers.forEach(unsubscribe => unsubscribe());
-    studyLeaderboardUnsubscribers = [];
-    studyLeaderboardUid = null;
+    // No global collection listeners: refreshing is on-demand and cached.
+    leaderboardCache = null;
+    leaderboardCacheAt = 0;
     if (studyLeaderboardRefreshTimer) clearTimeout(studyLeaderboardRefreshTimer);
     studyLeaderboardRefreshTimer = null;
+    studyLeaderboardUid = null;
+    studyLeaderboardUnsubscribers = [];
 }
 
-function initStudyLeaderboardUpdates(uid) {
-    if (auth.currentUser?.uid !== uid) return;
-    if (studyLeaderboardUid === uid && studyLeaderboardUnsubscribers.length) return;
-    stopStudyLeaderboardUpdates();
-    studyLeaderboardUid = uid;
-    const refresh = () => {
-        if (studyLeaderboardRefreshTimer) clearTimeout(studyLeaderboardRefreshTimer);
-        studyLeaderboardRefreshTimer = setTimeout(() => {
-            if (auth.currentUser?.uid === uid) loadWeeklyLeaderboard(uid);
-        }, 150);
-    };
-    studyLeaderboardUnsubscribers = [
-        onSnapshot(collection(db, "studySessions"), refresh, error => console.error("Leaderboard timer updates failed:", error)),
-        onSnapshot(collection(db, "studyRoomCompletions"), refresh, error => console.error("Leaderboard Study Session updates failed:", error))
-    ];
-}
-
-
-/* STUDY LEAGUES + SHARED TASKS + PERSONAL TODO */
 let activeLeagueId = null;
 let activeLeagueData = null;
 
