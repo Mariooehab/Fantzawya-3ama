@@ -98,8 +98,12 @@ exports.manageStudyRoom = onCall({ region: 'us-central1' }, async (request) => {
       }
       const inviteRef = adminDb.collection('studyRoomInvites').doc(inviteId);
       const inviteSnapshot = await transaction.get(inviteRef);
-      if (!inviteSnapshot.exists || inviteSnapshot.data().roomId !== roomId ||
-          inviteSnapshot.data().recipientUid !== uid || inviteSnapshot.data().status !== 'pending') {
+      if (!inviteSnapshot.exists) {
+        throw new HttpsError('permission-denied', 'This invitation is no longer available.');
+      }
+      const invite = inviteSnapshot.data();
+      if (inviteId !== `${roomId}_${uid}` || invite.roomId !== roomId ||
+          invite.recipientUid !== uid || invite.senderUid !== room.ownerUid || invite.status !== 'pending') {
         throw new HttpsError('permission-denied', 'This invitation is no longer available.');
       }
       if (room.status !== 'waiting') {
@@ -109,8 +113,15 @@ exports.manageStudyRoom = onCall({ region: 'us-central1' }, async (request) => {
         throw new HttpsError('permission-denied', 'The host removed you from this session.');
       }
       if (members.includes(uid)) throw new HttpsError('already-exists', 'You are already in this session.');
+      if (!members.length || !members.includes(room.ownerUid) ||
+          members.some(memberUid => typeof memberUid !== 'string') || members.length >= 100) {
+        throw new HttpsError('failed-precondition', 'This Study Session cannot accept more participants.');
+      }
 
-      transaction.update(roomRef, { memberUids: [...members, uid] });
+      const readyUids = Array.isArray(room.readyUids)
+        ? room.readyUids.filter(memberUid => members.includes(memberUid) && memberUid !== uid)
+        : [];
+      transaction.update(roomRef, { memberUids: [...members, uid], readyUids });
       transaction.update(inviteRef, { status: 'accepted', respondedAt: now });
       return { status: 'waiting' };
     }
@@ -256,6 +267,16 @@ exports.manageStudyRoom = onCall({ region: 'us-central1' }, async (request) => {
     }
 
     throw new HttpsError('invalid-argument', 'The Study Session action is not supported.');
+  }).catch((error) => {
+    if (action !== 'join' || error instanceof HttpsError) throw error;
+    logger.error('Study Session join transaction failed', {
+      roomId,
+      inviteId,
+      code: error.code || 'unknown',
+      message: error.message,
+      stack: error.stack
+    });
+    throw new HttpsError('internal', 'Could not join this Study Session. Please try again.');
   });
 });
 

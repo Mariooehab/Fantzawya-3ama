@@ -32,7 +32,6 @@ import {
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
 
 const functions = getFunctions(auth.app, "us-central1");
-const joinLeagueCallable = httpsCallable(functions, "joinLeague");
 
 import {
     doc,
@@ -49,7 +48,8 @@ import {
     orderBy,
     onSnapshot,
     runTransaction,
-    Timestamp
+    Timestamp,
+    writeBatch
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 
 
@@ -2505,16 +2505,34 @@ async function openFriendProfile(person, favorite) {
     const placeholder = document.createElement("option"); placeholder.value = ""; placeholder.textContent = "Choose a league"; select.append(placeholder);
     try {
         const snap = await getDocs(query(collection(db, "leagues"), where("memberUids", "array-contains", auth.currentUser.uid)));
-        snap.forEach(item => { const option = document.createElement("option"); option.value = item.id; option.textContent = item.data().name || "Study League"; option.dataset.code = item.data().inviteCode || ""; select.append(option); });
+        snap.forEach(item => {
+            const option = document.createElement("option");
+            option.value = item.id;
+            option.textContent = item.data().name || "Study League";
+            select.append(option);
+        });
         if (snap.empty) placeholder.textContent = "Create a league first";
     } catch (error) { placeholder.textContent = "Could not load leagues"; }
     document.getElementById("friendInviteStatus").textContent = "Share the invite code so your friend can join.";
     document.getElementById("friendInviteCopy").onclick = async () => {
         const option = select.selectedOptions[0];
         if (!option || !option.value) { document.getElementById("friendInviteStatus").textContent = "Choose a league first."; return; }
-        const code = option.dataset.code || "";
-        try { await navigator.clipboard.writeText(code); document.getElementById("friendInviteStatus").textContent = `Invite code ${code} copied. Send it to ${person.username}.`; }
-        catch { document.getElementById("friendInviteStatus").textContent = `Invite code: ${code}`; }
+        try {
+            const invite = await readLeagueInvite(option.value);
+            if (!invite?.active || !invite.code) {
+                document.getElementById("friendInviteStatus").textContent = "This League has no active invite code. Ask its owner to rotate the code.";
+                return;
+            }
+            try {
+                await navigator.clipboard.writeText(invite.code);
+                document.getElementById("friendInviteStatus").textContent = `Invite code copied. Send it to ${person.username}.`;
+            } catch {
+                document.getElementById("friendInviteStatus").textContent = `Invite code: ${invite.code}`;
+            }
+        } catch (error) {
+            console.error("Could not read the private League invite:", error);
+            document.getElementById("friendInviteStatus").textContent = `Could not load invite code (${error.code || error.message}).`;
+        }
     };
 }
 
@@ -3953,7 +3971,7 @@ async function initStudyRooms(uid) {
             const accept = document.createElement("button");
             accept.className = "mini-action accept";
             accept.textContent = "JOIN";
-            accept.addEventListener("click", () => respondStudyInvite(item.id, data.roomId, true));
+            accept.addEventListener("click", () => respondStudyInvite(item.id, data.roomId, true, accept));
             const decline = document.createElement("button");
             decline.className = "mini-action";
             decline.textContent = "DECLINE";
@@ -3992,33 +4010,45 @@ async function createStudyRoom(){
     }catch(error){console.error(error);status.textContent=`Could not create room: ${error.message||error.code}`;}
     finally{btn.disabled=false;}
 }
-async function respondStudyInvite(inviteId,roomId,accept){
+async function respondStudyInvite(inviteId,roomId,accept,button=null){
+    const originalText = button?.textContent;
+    if (accept && button) {
+        button.disabled = true;
+        button.textContent = "JOINING...";
+    }
     try {
         if (accept) {
-            await runTransaction(db, async transaction => {
-                const roomRef = doc(db, "studyRooms", roomId);
-                const inviteRef = doc(db, "studyRoomInvites", inviteId);
-                const [roomSnapshot, inviteSnapshot] = await Promise.all([
-                    transaction.get(roomRef),
-                    transaction.get(inviteRef)
-                ]);
-                const uid = auth.currentUser?.uid;
-                if (!roomSnapshot.exists() || !inviteSnapshot.exists()) throw new Error("This invitation is no longer available.");
-                const room = roomSnapshot.data();
-                const invite = inviteSnapshot.data();
-                if (!uid || invite.roomId !== roomId || invite.recipientUid !== uid || invite.status !== "pending" ||
-                    !["waiting", "active"].includes(room.status) || (room.kickedUids || []).includes(uid) || (room.memberUids || []).includes(uid)) {
-                    throw new Error("This invitation is no longer available.");
-                }
-                transaction.update(roomRef, { memberUids: [...room.memberUids, uid] });
-                transaction.update(inviteRef, { status: "accepted", respondedAt: serverTimestamp() });
-            });
+            const result = await manageStudyRoomCall({ action: "join", roomId, inviteId });
+            if (result.data?.status !== "waiting") {
+                throw new Error("The server did not confirm joining the Study Session.");
+            }
             await openStudyRoom(roomId);
         } else {
             await updateDoc(doc(db, "studyRoomInvites", inviteId), { status: "declined", respondedAt: serverTimestamp() });
         }
     }
-    catch(error){console.error(error);    showAppPopup(`Could not ${accept?"join":"decline"} invitation: ${error.message||error.code}`, { error: true });}
+    catch(error) {
+        const code = String(error?.code || "unknown");
+        const normalizedCode = code.replace(/^functions\//, "");
+        console.error("Study Session invitation action failed", {
+            action: accept ? "join" : "decline",
+            roomId,
+            inviteId,
+            code,
+            message: error?.message,
+            details: error?.details,
+            error
+        });
+        const message = normalizedCode === "internal"
+            ? `The Study Session service could not complete the ${accept ? "join" : "decline"}. The failure was logged; please retry.`
+            : error?.message || "An unexpected error occurred. Please retry.";
+        showAppPopup(`Could not ${accept ? "join" : "decline"} invitation: ${message}`, { error: true });
+    } finally {
+        if (button?.isConnected) {
+            button.disabled = false;
+            button.textContent = originalText;
+        }
+    }
 }
 async function openStudyRoom(roomId){
     const uid = auth.currentUser?.uid;
@@ -4083,7 +4113,12 @@ async function openStudyRoom(roomId){
             if (activeStudyRoomId !== roomId || auth.currentUser?.uid !== uid) return;
             renderStudyRoomChat(snapshot.docs);
         }, error => {
-            console.error("Study Session chat sync failed:", error);
+            console.error("Study Session chat synchronization failed.", {
+                operation: "listen to studyRooms/{roomId}/messages ordered by createdAt",
+                roomId,
+                code: error?.code || "unknown",
+                message: error?.message || "Unknown Firestore error"
+            });
             const messages = document.getElementById("studyChatMessages");
             if (messages) messages.textContent = "Chat could not be loaded. Check your connection and Firestore Rules.";
         });
@@ -4266,8 +4301,7 @@ async function openStudyPrivateChat(targetUid,targetName) {
     const chatId=[uid,targetUid].sort().join("_"),messages=document.getElementById("studyPrivateChatMessages");messages.replaceChildren();
     try {
         const chatRef=doc(db,"studyRooms",room.id,"privateChats",chatId);
-        const chatSnapshot=await getDoc(chatRef);
-        if(!chatSnapshot.exists()) await setDoc(chatRef,{memberUids:[uid,targetUid].sort(),updatedAt:serverTimestamp()});
+        await setDoc(chatRef,{memberUids:[uid,targetUid].sort(),updatedAt:serverTimestamp()},{merge:true});
         if(activeStudyRoomId!==room.id||studyPrivateChatTargetUid!==targetUid)return;
     } catch(error) { console.error("Could not initialize private chat:",error); messages.textContent="Private chat could not be opened."; return; }
     studyPrivateChatUnsubscribe=onSnapshot(query(collection(db,"studyRooms",room.id,"privateChats",chatId,"messages"),orderBy("createdAt","asc")),snap=>{
@@ -4286,8 +4320,8 @@ if(privateChatForm)privateChatForm.addEventListener("submit",async event=>{
     const input=document.getElementById("studyPrivateChatInput"),button=document.getElementById("studyPrivateChatSendBtn"),value=input?.value.trim();
     if(!room||!uid||!targetUid||!value||!room.memberUids?.includes(targetUid)||studyRoomChatSending)return;
     studyRoomChatSending=true;button.disabled=true;
-    try{const chatId=[uid,targetUid].sort().join("_");await addDoc(collection(db,"studyRooms",room.id,"privateChats",chatId,"messages"),{senderUid:uid,recipientUid:targetUid,senderUsername:currentProfile?.username||"Member",text:value.slice(0,1000),createdAt:serverTimestamp()});input.value="";input.focus();}
-    catch(error){console.error("Private chat send failed:",error);showAppPopup("Could not send your private message.",{error:true});}
+    try{const chatId=[uid,targetUid].sort().join("_");await addDoc(collection(db,"studyRooms",room.id,"privateChats",chatId,"messages"),{senderUid:uid,recipientUid:targetUid,senderUsername:String(currentProfile?.username||"Member").slice(0,80),text:value.slice(0,1000),createdAt:serverTimestamp()});input.value="";input.focus();}
+    catch(error){console.error("Private Study Session chat send failed.",{operation:"create studyRooms/{roomId}/privateChats/{chatId}/messages/{messageId}",roomId:room.id,code:error?.code||"unknown",message:error?.message||"Unknown Firestore error"});showAppPopup("Could not send your private message.",{error:true});}
     finally{studyRoomChatSending=false;button.disabled=false;}
 });
 const closeMemberModal=document.getElementById("studyMemberModalClose");
@@ -4338,14 +4372,19 @@ if (studyChatForm) studyChatForm.addEventListener("submit", async event => {
     try {
         await addDoc(collection(db, "studyRooms", room.id, "messages"), {
             senderUid: user.uid,
-            senderUsername: currentProfile?.username || user.displayName || "Member",
+            senderUsername: String(currentProfile?.username || user.displayName || "Member").slice(0, 80),
             text: textValue.slice(0, 1000),
             createdAt: serverTimestamp()
         });
         input.value = "";
         input.focus();
     } catch (error) {
-        console.error("Could not send Study Session chat message:", error);
+        console.error("Could not send Study Session chat message.", {
+            operation: "create studyRooms/{roomId}/messages/{messageId}",
+            roomId: room.id,
+            code: error?.code || "unknown",
+            message: error?.message || "Unknown Firestore error"
+        });
         showAppPopup("Could not send your message. Check your connection and try again.", { error: true });
     } finally {
         studyRoomChatSending = false;
@@ -5048,33 +5087,107 @@ function initStudyLeaderboardUpdates(uid) {
 let activeLeagueId = null;
 let activeLeagueData = null;
 
+const LEAGUE_INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const LEAGUE_INVITE_LENGTH = 26;
+
 function makeInviteCode() {
-    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    const bytes = new Uint8Array(8);
+    const bytes = new Uint8Array(LEAGUE_INVITE_LENGTH);
     crypto.getRandomValues(bytes);
-    return [...bytes].map(byte => alphabet[byte % alphabet.length]).join("");
+    return [...bytes].map(byte => LEAGUE_INVITE_ALPHABET[byte & 31]).join("");
+}
+
+function normalizeLeagueInviteCode(value) {
+    const code = String(value || "").trim().replace(/\s+/g, "").toUpperCase();
+    const validCode = new RegExp(`^[${LEAGUE_INVITE_ALPHABET}]{${LEAGUE_INVITE_LENGTH}}$`);
+    if (!validCode.test(code)) {
+        throw new Error(`Invite codes must be ${LEAGUE_INVITE_LENGTH} characters using the displayed alphabet.`);
+    }
+    return code;
+}
+
+async function hashLeagueInviteCode(value) {
+    const code = normalizeLeagueInviteCode(value);
+    const bytes = new TextEncoder().encode(code);
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    const hash = [...digest].map(byte => byte.toString(16).padStart(2, "0")).join("");
+    return { code, hash };
+}
+
+async function makeUniqueLeagueInvite() {
+    for (let attempt = 0; attempt < 5; attempt++) {
+        const { code, hash } = await hashLeagueInviteCode(makeInviteCode());
+        const existing = await getDoc(doc(db, "leagueInviteLookups", hash));
+        if (!existing.exists()) return { code, hash };
+    }
+    throw new Error("Could not allocate a unique invite code. Please retry.");
+}
+
+async function readLeagueInvite(leagueId) {
+    const snapshot = await getDoc(doc(db, "leagues", leagueId, "private", "invite"));
+    return snapshot.exists() ? snapshot.data() : null;
+}
+
+function leagueInviteExpiryMessage(lookup) {
+    if (!lookup?.expiresAt) return "";
+    const expiresAt = typeof lookup.expiresAt.toMillis === "function"
+        ? lookup.expiresAt.toMillis()
+        : new Date(lookup.expiresAt).getTime();
+    return Number.isFinite(expiresAt) && expiresAt <= Date.now()
+        ? "This invite code has expired."
+        : "";
 }
 
 async function loadMyLeagues() {
     const list = document.getElementById("myLeaguesList");
-    if (!list || !auth.currentUser) return;
+    const user = auth.currentUser;
+
+    if (!list || !user) return;
+
     list.textContent = "Loading leagues...";
+
     try {
-        const snap = await runFirestoreOperation("query leagues where memberUids array-contains the signed-in UID",
-            () => getDocs(query(collection(db, "leagues"), where("memberUids", "array-contains", auth.currentUser.uid))));
+        const q = query(
+            collection(db, "leagues"),
+            where("memberUids", "array-contains", user.uid)
+        );
+        const snap = await getDocs(q);
+
         list.replaceChildren();
-        if (snap.empty) { list.textContent = "You are not in a league yet. Create one or join with a code."; return; }
+
+        if (snap.empty) {
+            list.textContent = "You are not in a league yet.";
+            return;
+        }
+
         snap.forEach(item => {
             const league = item.data();
-            const row = document.createElement("div"); row.className = "friend-list-row";
-            const title = document.createElement("strong"); title.textContent = league.name || "Study League";
-            const button = document.createElement("button"); button.className = "mini-action"; button.textContent = "OPEN";
+
+            const row = document.createElement("div");
+            row.className = "friend-list-row";
+
+            const title = document.createElement("strong");
+            title.textContent = league.name || "Study League";
+
+            const button = document.createElement("button");
+            button.className = "mini-action";
+            button.textContent = "OPEN";
             button.addEventListener("click", () => openLeague(item.id, league));
-            row.append(title, button); list.append(row);
+
+            row.append(title, button);
+            list.append(row);
         });
-        if (!activeLeagueId && !snap.empty) openLeague(snap.docs[0].id, snap.docs[0].data());
+
+        if (!activeLeagueId) {
+            openLeague(snap.docs[0].id, snap.docs[0].data());
+        }
+
     } catch (error) {
-        logFirestoreFailure("query leagues where memberUids array-contains the signed-in UID", error);
+        console.error("Could not load the signed-in user's Leagues.", {
+            operation: "list leagues filtered by memberUids",
+            projectId: db.app.options.projectId,
+            code: error?.code || "unknown",
+            message: error?.message || "Unknown Firestore error"
+        });
         list.textContent = `Could not load leagues (${error.code || error.message}).`;
     }
 }
@@ -5086,42 +5199,101 @@ async function createLeague() {
     if (!user || name.length < 3) { status.textContent = "Enter a league name with at least 3 characters."; return; }
     const btn = document.getElementById("createLeagueBtn"); btn.disabled = true; btn.textContent = "CREATING...";
     try {
-        const code = makeInviteCode();
+        const { code, hash } = await makeUniqueLeagueInvite();
         const ref = doc(collection(db, "leagues"));
-        const league = { name, ownerUid: user.uid, inviteCode: code, memberUids: [user.uid], createdAt: serverTimestamp() };
-        await setDoc(ref, league);
+        const inviteRef = doc(db, "leagues", ref.id, "private", "invite");
+        const lookupRef = doc(db, "leagueInviteLookups", hash);
+        const batch = writeBatch(db);
+        const league = { name, ownerUid: user.uid, memberUids: [user.uid], createdAt: serverTimestamp() };
+        batch.set(ref, league);
+        batch.set(inviteRef, {
+            code,
+            lookupHash: hash,
+            active: true,
+            createdBy: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+        });
+        batch.set(lookupRef, { leagueId: ref.id, active: true, createdAt: serverTimestamp() });
+        await batch.commit();
         status.textContent = `League created! Invite code: ${code}`;
         document.getElementById("leagueNameInput").value = "";
         await loadMyLeagues();
         await openLeague(ref.id, { ...league, createdAt: new Date() });
-    } catch (error) { console.error(error); status.textContent = `Could not create league (${error.code || "error"}): ${error.message || "Unknown error"}. Firebase project: fantzawya-3ama. Check Firestore Rules in this exact project.`; }
+    } catch (error) {
+        console.error("Could not create Study League:", error);
+        status.textContent = `Could not create league (${error.code || error.message}): ${error.message || "Please retry."}`;
+    }
     finally { btn.disabled = false; btn.textContent = "CREATE LEAGUE"; }
 }
 
 async function joinLeague() {
     const user = auth.currentUser;
-    const code = document.getElementById("leagueCodeInput").value.trim().toUpperCase();
+    const rawCode = document.getElementById("leagueCodeInput").value;
     const status = document.getElementById("leagueJoinStatus");
-    if (!user || !code) { status.textContent = "Enter an invite code."; return; }
+    if (!user) { status.textContent = "Sign in before joining a League."; return; }
 
     const btn = document.getElementById("joinLeagueBtn");
     btn.disabled = true;
     btn.textContent = "JOINING...";
     try {
-        const result = await runFirestoreOperation("join a Study League using its invite code", () =>
-            joinLeagueCallable({ inviteCode: code }));
-        const league = result.data;
-        if (!league?.leagueId || !Array.isArray(league.memberUids)) {
-            throw new Error("The server returned an invalid Study League response.");
+        const { hash } = await hashLeagueInviteCode(rawCode);
+        const lookupRef = doc(db, "leagueInviteLookups", hash);
+        const lookupSnapshot = await getDoc(lookupRef);
+        if (!lookupSnapshot.exists()) throw new Error("Invalid invite code. Check the code and try again.");
+
+        const lookup = lookupSnapshot.data();
+        if (lookup.active !== true) throw new Error("This invite code has been revoked.");
+        const expiryMessage = leagueInviteExpiryMessage(lookup);
+        if (expiryMessage) throw new Error(expiryMessage);
+        if (typeof lookup.leagueId !== "string" || !lookup.leagueId || lookup.leagueId.includes("/")) {
+            throw new Error("This invite code is duplicated or invalid. Ask the League owner to rotate it.");
         }
 
-        status.textContent = `Joined ${league.name}!`;
+        const leagueRef = doc(db, "leagues", lookup.leagueId);
+        const claimRef = doc(db, "leagues", lookup.leagueId, "joinClaims", user.uid);
+        const claim = { uid: user.uid, lookupHash: hash, createdAt: serverTimestamp() };
+
+        // A valid claim grants this user a read of the target League, but not membership.
+        await setDoc(claimRef, claim);
+        const leagueSnapshot = await getDoc(leagueRef);
+        if (!leagueSnapshot.exists()) throw new Error("This League is no longer available.");
+        const league = leagueSnapshot.data();
+        if (!Array.isArray(league.memberUids) ||
+            league.memberUids.some(memberUid => typeof memberUid !== "string") ||
+            !league.memberUids.includes(league.ownerUid)) {
+            throw new Error("This League has invalid membership data. Contact its owner.");
+        }
+
+        if (league.memberUids.includes(user.uid)) {
+            status.textContent = `You are already a member of ${league.name || "this League"}.`;
+            document.getElementById("leagueCodeInput").value = "";
+            await loadMyLeagues();
+            await openLeague(lookup.leagueId, league);
+            return;
+        }
+        if (league.memberUids.length >= 100) {
+            throw new Error("This League has reached its 100-member limit.");
+        }
+
+        const batch = writeBatch(db);
+        batch.set(claimRef, { uid: user.uid, lookupHash: hash, createdAt: serverTimestamp() });
+        batch.update(leagueRef, { memberUids: [...league.memberUids, user.uid] });
+        await batch.commit();
+
+        const joinedSnapshot = await getDoc(leagueRef);
+        if (!joinedSnapshot.exists()) throw new Error("The League could not be loaded after joining.");
+        const joinedLeague = joinedSnapshot.data();
+        status.textContent = `Joined ${joinedLeague.name || "the Study League"}!`;
         document.getElementById("leagueCodeInput").value = "";
         await loadMyLeagues();
-        await openLeague(league.leagueId, league);
+        await openLeague(lookup.leagueId, joinedLeague);
     } catch (error) {
         console.error("Could not join Study League:", error);
-        const message = error.message || "Unknown error";
+        let message = error.message || "Unknown error";
+        if (error.code === "permission-denied") {
+            message = "Firestore rejected the join claim or membership update. Confirm the latest League rules are published and the invite is active.";
+        }
         status.textContent = `Could not join: ${message}`;
     } finally {
         btn.disabled = false;
@@ -5132,8 +5304,116 @@ async function joinLeague() {
 async function openLeague(leagueId, league) {
     activeLeagueId = leagueId; activeLeagueData = league;
     document.getElementById("activeLeagueTitle").textContent = league.name || "Study League";
-    document.getElementById("activeLeagueCode").textContent = `Invite code: ${league.inviteCode || "—"} • Share this code with friends.`;
-    await Promise.all([loadLeagueTasks(), loadLeagueRanking()]);
+    const inviteControls = document.getElementById("leagueInviteControls");
+    inviteControls.hidden = league.ownerUid !== auth.currentUser?.uid;
+    await Promise.all([loadLeagueTasks(), loadLeagueRanking(), refreshLeagueInviteDisplay(leagueId)]);
+}
+
+async function refreshLeagueInviteDisplay(leagueId) {
+    const display = document.getElementById("activeLeagueCode");
+    const copyButton = document.getElementById("copyLeagueInviteBtn");
+    copyButton.disabled = true;
+    try {
+        const invite = await readLeagueInvite(leagueId);
+        if (!invite) {
+            display.textContent = "No invite code is configured for this League.";
+            return;
+        }
+        if (!invite.active) {
+            display.textContent = "The League invite code has been revoked.";
+            return;
+        }
+        display.textContent = `Invite code: ${invite.code} • Share this code with friends.`;
+        copyButton.disabled = false;
+    } catch (error) {
+        console.error("Could not read the private League invite:", error);
+        display.textContent = `Could not load invite code (${error.code || error.message}).`;
+    }
+}
+
+async function copyActiveLeagueInvite() {
+    if (!activeLeagueId) return;
+    try {
+        const invite = await readLeagueInvite(activeLeagueId);
+        if (!invite?.active || !invite.code) throw new Error("This League has no active invite code.");
+        await navigator.clipboard.writeText(invite.code);
+        document.getElementById("activeLeagueCode").textContent = "Invite code copied to clipboard.";
+    } catch (error) {
+        console.error("Could not copy the private League invite:", error);
+        appAlert(`Could not copy invite code: ${error.message || error.code}.`);
+    }
+}
+
+async function rotateLeagueInvite() {
+    const user = auth.currentUser;
+    if (!user || !activeLeagueId || activeLeagueData?.ownerUid !== user.uid) return;
+    if (!await appConfirm("Rotate this League's invite code? The previous code will stop working.")) return;
+
+    const button = document.getElementById("rotateLeagueInviteBtn");
+    button.disabled = true;
+    try {
+        const inviteRef = doc(db, "leagues", activeLeagueId, "private", "invite");
+        const previousInvite = await readLeagueInvite(activeLeagueId);
+        if (!previousInvite?.lookupHash) throw new Error("The current invite is missing. Run the League invite migration first.");
+        const oldLookupRef = doc(db, "leagueInviteLookups", previousInvite.lookupHash);
+        const oldLookupSnapshot = await getDoc(oldLookupRef);
+        if (!oldLookupSnapshot.exists() || oldLookupSnapshot.data().leagueId !== activeLeagueId) {
+            throw new Error("The current invite lookup is inconsistent. Contact the League owner.");
+        }
+
+        const { code, hash } = await makeUniqueLeagueInvite();
+        if (hash === previousInvite.lookupHash) throw new Error("A duplicate invite code was generated. Please retry.");
+        const batch = writeBatch(db);
+        if (oldLookupSnapshot.data().active === true) batch.update(oldLookupRef, { active: false });
+        batch.set(doc(db, "leagueInviteLookups", hash), {
+            leagueId: activeLeagueId,
+            active: true,
+            createdAt: serverTimestamp()
+        });
+        batch.update(inviteRef, {
+            code,
+            lookupHash: hash,
+            active: true,
+            updatedAt: serverTimestamp()
+        });
+        await batch.commit();
+        document.getElementById("activeLeagueCode").textContent = `New invite code: ${code} • The previous code is revoked.`;
+        document.getElementById("copyLeagueInviteBtn").disabled = false;
+    } catch (error) {
+        console.error("Could not rotate Study League invite:", error);
+        appAlert(`Could not rotate invite code: ${error.message || error.code}.`);
+    } finally {
+        button.disabled = false;
+    }
+}
+
+async function revokeLeagueInvite() {
+    const user = auth.currentUser;
+    if (!user || !activeLeagueId || activeLeagueData?.ownerUid !== user.uid) return;
+    if (!await appConfirm("Revoke this League's invite code? Nobody will be able to join with it.")) return;
+
+    const button = document.getElementById("revokeLeagueInviteBtn");
+    button.disabled = true;
+    try {
+        const inviteRef = doc(db, "leagues", activeLeagueId, "private", "invite");
+        const invite = await readLeagueInvite(activeLeagueId);
+        if (!invite?.active || !invite.lookupHash) throw new Error("This League has no active invite code.");
+        const lookupRef = doc(db, "leagueInviteLookups", invite.lookupHash);
+        const lookupSnapshot = await getDoc(lookupRef);
+        if (!lookupSnapshot.exists() || lookupSnapshot.data().leagueId !== activeLeagueId) {
+            throw new Error("The invite lookup is inconsistent. Contact the League owner.");
+        }
+        const batch = writeBatch(db);
+        batch.update(lookupRef, { active: false });
+        batch.update(inviteRef, { active: false, updatedAt: serverTimestamp() });
+        await batch.commit();
+        await refreshLeagueInviteDisplay(activeLeagueId);
+    } catch (error) {
+        console.error("Could not revoke Study League invite:", error);
+        appAlert(`Could not revoke invite code: ${error.message || error.code}.`);
+    } finally {
+        button.disabled = false;
+    }
 }
 
 async function loadLeagueTasks() {
@@ -5263,6 +5543,9 @@ async function addTodo() {
 
 document.getElementById("createLeagueBtn")?.addEventListener("click", createLeague);
 document.getElementById("joinLeagueBtn")?.addEventListener("click", joinLeague);
+document.getElementById("copyLeagueInviteBtn")?.addEventListener("click", copyActiveLeagueInvite);
+document.getElementById("rotateLeagueInviteBtn")?.addEventListener("click", rotateLeagueInvite);
+document.getElementById("revokeLeagueInviteBtn")?.addEventListener("click", revokeLeagueInvite);
 document.getElementById("addLeagueTaskBtn")?.addEventListener("click", addLeagueTask);
 document.getElementById("addTodoBtn")?.addEventListener("click", addTodo);
 
