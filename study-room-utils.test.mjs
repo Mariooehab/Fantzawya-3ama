@@ -3,6 +3,7 @@ import test from "node:test";
 import {
     areStudyRoomMembersReady,
     buildStudyRoomCreationDocument,
+    buildStudyRoomLeavePlan,
     getStudyRoomElapsedSeconds,
     getStudyRoomRemainingSeconds
 } from "./study-room-utils.js";
@@ -120,4 +121,93 @@ test("room creation rejects invalid names, fractional seconds, and mode mismatch
     assert.throws(() => buildStudyRoomCreationDocument({ ...base, durationSeconds: 60.5 }));
     assert.throws(() => buildStudyRoomCreationDocument({ ...base, mode: "stopwatch", durationSeconds: 60 }));
     assert.throws(() => buildStudyRoomCreationDocument({ ...base, mode: "until", durationSeconds: 0 }));
+});
+
+test("a host leaving with remaining members transfers ownership and records the event", () => {
+    const timestamp = { serverTimestamp: true };
+    const plan = buildStudyRoomLeavePlan({
+        room: {
+            ownerUid: "host",
+            memberUids: ["host", "member"],
+            participantEventRevision: 4,
+            status: "waiting"
+        },
+        roomId: "room-id",
+        uid: "host",
+        now: start,
+        serverTimestampValue: timestamp,
+        nextOwnerUsername: "MemberName"
+    });
+
+    assert.deepEqual(plan.updates.memberUids, ["member"]);
+    assert.equal(plan.updates.ownerUid, "member");
+    assert.equal(plan.updates.ownerUsername, "MemberName");
+    assert.equal(plan.updates.participantEventRevision, 5);
+    assert.equal(plan.updates.lastParticipantEvent.createdAt, timestamp);
+    assert.equal(plan.updates.lastParticipantEvent.action, "left");
+    assert.equal(plan.hostTransferred, true);
+    assert.equal(plan.completion, null);
+});
+
+test("an active participant's completion is included in the leave transaction plan", () => {
+    const timestamp = { serverTimestamp: true };
+    const plan = buildStudyRoomLeavePlan({
+        room: {
+            ownerUid: "host",
+            memberUids: ["host", "member"],
+            participantEventRevision: 1,
+            status: "active",
+            mode: "countdown",
+            durationSeconds: 120,
+            startedAt: new Date(start)
+        },
+        roomId: "room-id",
+        uid: "member",
+        now: start + 90_000,
+        serverTimestampValue: timestamp
+    });
+
+    assert.deepEqual(plan.updates.memberUids, ["host"]);
+    assert.equal(plan.completion.durationSeconds, 90);
+    assert.equal(plan.completion.endedAt, timestamp);
+    assert.equal(plan.completion.completedAt, timestamp);
+    assert.equal(plan.completion.uid, "member");
+    assert.equal(plan.status, "active");
+});
+
+test("the last host cancels a waiting room or completes an active room", () => {
+    const timestamp = { serverTimestamp: true };
+    const waiting = buildStudyRoomLeavePlan({
+        room: {
+            ownerUid: "host",
+            memberUids: ["host"],
+            status: "waiting"
+        },
+        roomId: "waiting-room",
+        uid: "host",
+        now: start,
+        serverTimestampValue: timestamp
+    });
+    assert.equal(waiting.status, "cancelled");
+    assert.equal(waiting.updates.endedAt, timestamp);
+    assert.deepEqual(waiting.updates.memberUids, []);
+
+    const active = buildStudyRoomLeavePlan({
+        room: {
+            ownerUid: "host",
+            memberUids: ["host"],
+            status: "active",
+            mode: "stopwatch",
+            startedAt: new Date(start)
+        },
+        roomId: "active-room",
+        uid: "host",
+        now: start + 95_000,
+        serverTimestampValue: timestamp
+    });
+    assert.equal(active.status, "completed");
+    assert.equal(active.updates.finalSeconds, 95);
+    assert.equal(active.updates.autoEnded, false);
+    assert.equal(active.completion.durationSeconds, 95);
+    assert.equal(active.completion.endedAt, timestamp);
 });

@@ -67,6 +67,108 @@ export function buildStudyRoomCreationDocument({
     };
 }
 
+export function buildStudyRoomLeavePlan({
+    room,
+    roomId,
+    uid,
+    now,
+    serverTimestampValue,
+    nextOwnerUsername
+}) {
+    if (!room || typeof roomId !== "string" || !roomId ||
+        typeof uid !== "string" || !uid || !Number.isFinite(now) ||
+        serverTimestampValue == null) {
+        throw new Error("The Study Session leave request is invalid.");
+    }
+
+    const members = Array.isArray(room.memberUids) ? room.memberUids : [];
+    if (members.filter(memberUid => memberUid === uid).length !== 1 ||
+        !["waiting", "active"].includes(room.status)) {
+        throw new Error("You are no longer an active participant in this Study Session.");
+    }
+
+    const isHost = room.ownerUid === uid;
+    const remainingMembers = members.filter(memberUid => memberUid !== uid);
+    const isLastHost = isHost && remainingMembers.length === 0;
+    const nextOwnerUid = isHost && remainingMembers.length > 0 ? remainingMembers[0] : null;
+    const previousRevision = room.participantEventRevision ?? 0;
+    if (!Number.isInteger(previousRevision) || previousRevision < 0) {
+        throw new Error("The Study Session participant revision is invalid.");
+    }
+
+    const revision = previousRevision + 1;
+    const updates = {
+        memberUids: remainingMembers,
+        participantEventRevision: revision,
+        lastParticipantEvent: {
+            uid,
+            actorUid: uid,
+            action: "left",
+            revision,
+            createdAt: serverTimestampValue
+        }
+    };
+
+    if (nextOwnerUid) {
+        if (typeof nextOwnerUsername !== "string") {
+            throw new Error("The next host's public profile has no valid username.");
+        }
+        updates.ownerUid = nextOwnerUid;
+        updates.ownerUsername = nextOwnerUsername;
+    } else if (isLastHost && room.status === "waiting") {
+        updates.status = "cancelled";
+        updates.endedAt = serverTimestampValue;
+    } else if (isLastHost && room.status === "active") {
+        updates.status = "completed";
+        updates.endedAt = serverTimestampValue;
+        updates.finalSeconds = studyRoomRuleElapsedSeconds(room, now);
+        updates.autoEnded = false;
+    }
+
+    let completion = null;
+    if (room.status === "active") {
+        const durationSeconds = isLastHost
+            ? updates.finalSeconds
+            : studyRoomRuleElapsedSeconds(room, now);
+        if (!Number.isInteger(durationSeconds) || durationSeconds > 604800) {
+            throw new Error("The Study Session duration cannot be saved under the current Firestore Rules.");
+        }
+        completion = {
+            roomId,
+            uid,
+            durationSeconds,
+            mode: room.mode,
+            startedAt: room.startedAt,
+            endedAt: serverTimestampValue,
+            completedAt: serverTimestampValue
+        };
+    }
+
+    return {
+        updates,
+        completion,
+        status: updates.status || room.status,
+        hostTransferred: !!nextOwnerUid
+    };
+}
+
+function studyRoomRuleElapsedSeconds(room, endAtMillis) {
+    const startedAtMillis = timestampMillis(room?.startedAt);
+    if (!startedAtMillis || !Number.isFinite(endAtMillis)) {
+        throw new Error("The Study Session timer timestamps are invalid.");
+    }
+
+    let targetEndMillis = endAtMillis;
+    if (room.mode === "countdown") {
+        targetEndMillis = startedAtMillis + Number(room.durationSeconds) * 1000;
+    } else if (room.mode === "until") {
+        targetEndMillis = timestampMillis(room.targetEndAt);
+        if (!targetEndMillis) throw new Error("The Study Session end time is invalid.");
+    }
+
+    return Math.max(0, Math.floor((Math.min(targetEndMillis, endAtMillis) - startedAtMillis) / 1000));
+}
+
 function getStudyRoomTargetSeconds(room, startedAtMillis) {
     if (room?.mode === "countdown") {
         const duration = Number(room.durationSeconds);

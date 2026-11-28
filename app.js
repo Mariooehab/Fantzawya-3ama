@@ -1,4 +1,3 @@
-import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-functions.js";
 import { auth, db } from "./firebase.js";
 import {
     calculateStudyStatistics,
@@ -31,8 +30,6 @@ import {
     getIdToken
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
 
-const functions = getFunctions(auth.app, "us-central1");
-
 import {
     doc,
     setDoc,
@@ -48,12 +45,9 @@ import {
     orderBy,
     onSnapshot,
     runTransaction,
-    Timestamp,
-    writeBatch
+    Timestamp
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 
-
-const manageStudyRoomCall = httpsCallable(functions, "manageStudyRoom");
 
 /* ELEMENTS */
 const authContainer = document.getElementById("authContainer");
@@ -2505,34 +2499,16 @@ async function openFriendProfile(person, favorite) {
     const placeholder = document.createElement("option"); placeholder.value = ""; placeholder.textContent = "Choose a league"; select.append(placeholder);
     try {
         const snap = await getDocs(query(collection(db, "leagues"), where("memberUids", "array-contains", auth.currentUser.uid)));
-        snap.forEach(item => {
-            const option = document.createElement("option");
-            option.value = item.id;
-            option.textContent = item.data().name || "Study League";
-            select.append(option);
-        });
+        snap.forEach(item => { const option = document.createElement("option"); option.value = item.id; option.textContent = item.data().name || "Study League"; option.dataset.code = item.data().inviteCode || ""; select.append(option); });
         if (snap.empty) placeholder.textContent = "Create a league first";
     } catch (error) { placeholder.textContent = "Could not load leagues"; }
     document.getElementById("friendInviteStatus").textContent = "Share the invite code so your friend can join.";
     document.getElementById("friendInviteCopy").onclick = async () => {
         const option = select.selectedOptions[0];
         if (!option || !option.value) { document.getElementById("friendInviteStatus").textContent = "Choose a league first."; return; }
-        try {
-            const invite = await readLeagueInvite(option.value);
-            if (!invite?.active || !invite.code) {
-                document.getElementById("friendInviteStatus").textContent = "This League has no active invite code. Ask its owner to rotate the code.";
-                return;
-            }
-            try {
-                await navigator.clipboard.writeText(invite.code);
-                document.getElementById("friendInviteStatus").textContent = `Invite code copied. Send it to ${person.username}.`;
-            } catch {
-                document.getElementById("friendInviteStatus").textContent = `Invite code: ${invite.code}`;
-            }
-        } catch (error) {
-            console.error("Could not read the private League invite:", error);
-            document.getElementById("friendInviteStatus").textContent = `Could not load invite code (${error.code || error.message}).`;
-        }
+        const code = option.dataset.code || "";
+        try { await navigator.clipboard.writeText(code); document.getElementById("friendInviteStatus").textContent = `Invite code ${code} copied. Send it to ${person.username}.`; }
+        catch { document.getElementById("friendInviteStatus").textContent = `Invite code: ${code}`; }
     };
 }
 
@@ -3699,8 +3675,6 @@ let studyInviteUnsubscribe = null;
 let activeStudyRoomUnsubscribe = null;
 let activeStudyRoomRemovalUnsubscribe = null;
 let studyRoomChatUnsubscribe = null;
-let studyPrivateChatUnsubscribe = null;
-let studyPrivateChatTargetUid = null;
 let studySessionFilter = "all";
 let studyRoomChatSending = false;
 let studyRoomStatsUnsubscribe = null;
@@ -3731,11 +3705,12 @@ function studyRoomTimestampMillis(value) {
     return Number.isFinite(parsed) ? parsed : 0;
 }
 function studyRoomRemaining(room) {
+    // Firestore serverTimestamp can briefly be unresolved in a local snapshot.
+    // Never interpret a missing start timestamp as an already-finished session.
     const started = studyRoomTimestampMillis(room?.startedAt);
     if (!started) return null;
-    const pausedAt = studyRoomTimestampMillis(room.pausedAt);
-    const now = pausedAt || Date.now();
-    if (room.mode === "stopwatch") return Math.max(0, Math.floor((now - started - (Number(room.pausedSeconds) || 0) * 1000) / 1000));
+    const now = Date.now();
+    if (room.mode === "stopwatch") return Math.max(0, Math.floor((now - started) / 1000));
     const configuredEnd = studyRoomTimestampMillis(room.targetEndAt);
     const end = configuredEnd || (room.mode === "countdown" ? started + (Number(room.durationSeconds) || 0) * 1000 : 0);
     if (!end) return null;
@@ -3745,16 +3720,12 @@ function studyRoomElapsedSeconds(room, endAt) {
     const started = studyRoomTimestampMillis(room?.startedAt);
     let ended = studyRoomTimestampMillis(endAt);
     if (!started || !ended) return 0;
-    if (room.pausedAt) ended = Math.min(ended, studyRoomTimestampMillis(room.pausedAt) || ended);
-    if (room.mode === "countdown") {
-        const configuredEnd = studyRoomTimestampMillis(room.targetEndAt) || started + (Number(room.durationSeconds) || 0) * 1000;
-        ended = Math.min(ended, configuredEnd);
-    }
-    if (room.mode === "until") {
+    if (room.mode === "countdown") ended = Math.min(ended, started + (Number(room.durationSeconds) || 0) * 1000);
+    if (room.mode === "until" && room.targetEndAt && typeof room.targetEndAt === "object") {
         const targetEnd = studyRoomTimestampMillis(room.targetEndAt);
         if (targetEnd) ended = Math.min(ended, targetEnd);
     }
-    return Math.max(0, Math.floor((ended - started) / 1000) - Math.max(0, Number(room.pausedSeconds) || 0));
+    return Math.max(0, Math.floor((ended - started) / 1000));
 }
 function studyRoomErrorMessage(error, action) {
     const messages = {
@@ -3819,15 +3790,12 @@ function initStudySessionFilters() {
 function applyStudySessionFilter() {
     const roomRows = [...document.querySelectorAll("#myStudyRoomsList .study-room-row")];
     const inviteRows = [...document.querySelectorAll("#studyInvitesList .study-invite-row")];
-    const isNew = studySessionFilter === "new";
     roomRows.forEach(row => {
-        row.hidden = isNew || studySessionFilter === "invited" ||
+        row.hidden = studySessionFilter === "invited" ||
             (studySessionFilter === "active" && row.dataset.studyStatus !== "active") ||
             (studySessionFilter === "ended" && !["completed","cancelled"].includes(row.dataset.studyStatus));
     });
-    inviteRows.forEach(row => { row.hidden = isNew || (studySessionFilter !== "all" && studySessionFilter !== "invited"); });
-    const createPanel=document.getElementById("studyRoomCreatePanel"); if(createPanel)createPanel.hidden=!isNew;
-    const inboxPanel=document.querySelector(".study-room-inbox"); if(inboxPanel)inboxPanel.hidden=isNew;
+    inviteRows.forEach(row => { row.hidden = studySessionFilter !== "all" && studySessionFilter !== "invited"; });
     const counts = {
         all: roomRows.length + inviteRows.length,
         active: roomRows.filter(row => row.dataset.studyStatus === "active").length,
@@ -3971,7 +3939,7 @@ async function initStudyRooms(uid) {
             const accept = document.createElement("button");
             accept.className = "mini-action accept";
             accept.textContent = "JOIN";
-            accept.addEventListener("click", () => respondStudyInvite(item.id, data.roomId, true, accept));
+            accept.addEventListener("click", () => respondStudyInvite(item.id, data.roomId, true));
             const decline = document.createElement("button");
             decline.className = "mini-action";
             decline.textContent = "DECLINE";
@@ -4002,7 +3970,7 @@ async function createStudyRoom(){
     btn.disabled=true; status.textContent="Creating your room...";
     try{
         const roomRef=doc(collection(db,"studyRooms"));
-        const room={name,ownerUid:user.uid,ownerUsername:currentProfile?.username||"Member",memberUids:[user.uid],readyUids:[],pausedAt:null,pausedSeconds:0,mode,durationSeconds,targetEndAt,status:"waiting",createdAt:serverTimestamp(),startedAt:null,endedAt:null};
+        const room={name,ownerUid:user.uid,ownerUsername:currentProfile?.username||"Member",memberUids:[user.uid],mode,durationSeconds,targetEndAt,status:"waiting",createdAt:serverTimestamp(),startedAt:null,endedAt:null};
         await setDoc(roomRef,room);
         const inviteWrites=selected.map(friendUid=>{const friend=studyFriendsCache.find(f=>f.uid===friendUid);return setDoc(doc(db,"studyRoomInvites",`${roomRef.id}_${friendUid}`),{roomId:roomRef.id,roomName:name,mode,senderUid:user.uid,senderUsername:currentProfile?.username||"Member",recipientUid:friendUid,status:"pending",createdAt:serverTimestamp()});});
         await Promise.all(inviteWrites);
@@ -4010,39 +3978,114 @@ async function createStudyRoom(){
     }catch(error){console.error(error);status.textContent=`Could not create room: ${error.message||error.code}`;}
     finally{btn.disabled=false;}
 }
-async function respondStudyInvite(inviteId,roomId,accept,button=null){
+
+async function respondStudyInvite(inviteId, roomId, accept, button = null) {
     const originalText = button?.textContent;
+
     if (accept && button) {
         button.disabled = true;
         button.textContent = "JOINING...";
     }
+
     try {
+        const uid = auth.currentUser?.uid;
+        if (!uid) throw new Error("Please sign in first.");
+
+        const inviteRef = doc(db, "studyRoomInvites", inviteId);
+        const roomRef = doc(db, "studyRooms", roomId);
+
         if (accept) {
-            const result = await manageStudyRoomCall({ action: "join", roomId, inviteId });
-            if (result.data?.status !== "waiting") {
-                throw new Error("The server did not confirm joining the Study Session.");
-            }
+            await runTransaction(db, async (transaction) => {
+                // Read both documents before writing.
+                const [inviteSnapshot, roomSnapshot] = await Promise.all([
+                    transaction.get(inviteRef),
+                    transaction.get(roomRef)
+                ]);
+
+                if (!inviteSnapshot.exists()) {
+                    throw new Error("This invitation no longer exists.");
+                }
+
+                if (!roomSnapshot.exists()) {
+                    throw new Error("This Study Session no longer exists.");
+                }
+
+                const invite = inviteSnapshot.data();
+                const room = roomSnapshot.data();
+                const members = Array.isArray(room.memberUids)
+                    ? room.memberUids
+                    : [];
+                const kickedUids = Array.isArray(room.kickedUids)
+                    ? room.kickedUids
+                    : [];
+
+                if (
+                    invite.roomId !== roomId ||
+                    invite.recipientUid !== uid ||
+                    invite.senderUid !== room.ownerUid ||
+                    invite.status !== "pending" ||
+                    inviteId !== `${roomId}_${uid}`
+                ) {
+                    throw new Error("This invitation is no longer available.");
+                }
+
+                if (room.status !== "waiting") {
+                    throw new Error(
+                        "You can only join before the host starts the session."
+                    );
+                }
+
+                if (kickedUids.includes(uid)) {
+                    throw new Error(
+                        "The host removed you from this session."
+                    );
+                }
+
+                if (members.includes(uid)) {
+                    throw new Error("You are already in this session.");
+                }
+
+                if (
+                    !members.length ||
+                    !members.includes(room.ownerUid) ||
+                    members.length >= 100 ||
+                    members.some(memberUid => typeof memberUid !== "string")
+                ) {
+                    throw new Error(
+                        "This Study Session cannot accept more participants."
+                    );
+                }
+
+                // Add participant and accept invitation atomically.
+                transaction.update(roomRef, {
+                    memberUids: [...members, uid]
+                });
+
+                transaction.update(inviteRef, {
+                    status: "accepted",
+                    respondedAt: serverTimestamp()
+                });
+            });
+
             await openStudyRoom(roomId);
+
         } else {
-            await updateDoc(doc(db, "studyRoomInvites", inviteId), { status: "declined", respondedAt: serverTimestamp() });
+            await updateDoc(inviteRef, {
+                status: "declined",
+                respondedAt: serverTimestamp()
+            });
         }
-    }
-    catch(error) {
-        const code = String(error?.code || "unknown");
-        const normalizedCode = code.replace(/^functions\//, "");
-        console.error("Study Session invitation action failed", {
-            action: accept ? "join" : "decline",
-            roomId,
-            inviteId,
-            code,
-            message: error?.message,
-            details: error?.details,
-            error
-        });
-        const message = normalizedCode === "internal"
-            ? `The Study Session service could not complete the ${accept ? "join" : "decline"}. The failure was logged; please retry.`
-            : error?.message || "An unexpected error occurred. Please retry.";
-        showAppPopup(`Could not ${accept ? "join" : "decline"} invitation: ${message}`, { error: true });
+
+    } catch (error) {
+        console.error("Study Session invitation action failed:", error);
+
+        showAppPopup(
+            `Could not ${accept ? "join" : "decline"} invitation: ${
+                error?.message || "An unexpected error occurred."
+            }`,
+            { error: true }
+        );
+
     } finally {
         if (button?.isConnected) {
             button.disabled = false;
@@ -4050,6 +4093,7 @@ async function respondStudyInvite(inviteId,roomId,accept,button=null){
         }
     }
 }
+
 async function openStudyRoom(roomId){
     const uid = auth.currentUser?.uid;
     if (!uid) return;
@@ -4063,9 +4107,6 @@ async function openStudyRoom(roomId){
     activeStudyRoomNotice = "";
     if (studyRoomChatUnsubscribe) studyRoomChatUnsubscribe();
     studyRoomChatUnsubscribe = null;
-    if (studyPrivateChatUnsubscribe) studyPrivateChatUnsubscribe();
-    studyPrivateChatUnsubscribe = null;
-    studyPrivateChatTargetUid = null;
     const panel = document.getElementById("studyRoomLivePanel");
     panel.hidden = false;
     document.getElementById("studyLiveRoomTitle").textContent = "Loading room...";
@@ -4113,12 +4154,7 @@ async function openStudyRoom(roomId){
             if (activeStudyRoomId !== roomId || auth.currentUser?.uid !== uid) return;
             renderStudyRoomChat(snapshot.docs);
         }, error => {
-            console.error("Study Session chat synchronization failed.", {
-                operation: "listen to studyRooms/{roomId}/messages ordered by createdAt",
-                roomId,
-                code: error?.code || "unknown",
-                message: error?.message || "Unknown Firestore error"
-            });
+            console.error("Study Session chat sync failed:", error);
             const messages = document.getElementById("studyChatMessages");
             if (messages) messages.textContent = "Chat could not be loaded. Check your connection and Firestore Rules.";
         });
@@ -4147,7 +4183,7 @@ function syncStudyRoomTicker() {
         stopStudyRoomTicker();
         return;
     }
-    if (activeStudyRoomData?.status === "active" && !activeStudyRoomData.pausedAt) {
+    if (activeStudyRoomData?.status === "active") {
         if (!studyRoomTicker) studyRoomTicker = setInterval(tickStudyRoom, 1000);
         tickStudyRoom();
     } else {
@@ -4179,7 +4215,8 @@ function renderStudyRoom(){
     const members = room.memberUids || [];
     document.getElementById("studyLiveRoomTitle").textContent = room.name || "Study Session";
     document.getElementById("studyLiveRoomMembers").textContent = `${members.length} participant(s) • Hosted by ${room.ownerUsername || "Member"}`;
-    document.getElementById("studyLiveStatus").textContent = room.status === "active" ? (room.pausedAt ? "PAUSED" : "LIVE") : room.status === "ending" ? "ENDING" : room.status === "completed" ? "COMPLETED" : room.status === "cancelled" ? "CANCELLED" : "WAITING";
+    document.getElementById("studyLiveStatus").textContent = room.status === "active"
+        ? "LIVE" : room.status === "ending" ? "ENDING" : room.status === "completed" ? "COMPLETED" : room.status === "cancelled" ? "CANCELLED" : "WAITING";
     document.getElementById("studyLiveModeLabel").textContent = room.mode === "stopwatch"
         ? "STOPWATCH" : room.mode === "until" ? "UNTIL END TIME" : "COUNTDOWN";
     const invitePanel = document.getElementById("studyRoomInviteMore");
@@ -4192,23 +4229,10 @@ function renderStudyRoom(){
     document.getElementById("studyHostControls").hidden = !isHost;
     document.getElementById("studyHostStartBtn").hidden = !isHost || room.status !== "waiting";
     document.getElementById("studyHostStopBtn").hidden = !isHost || !["active", "ending"].includes(room.status);
-    const readyUids = Array.isArray(room.readyUids) ? room.readyUids : [];
-    const allReady = members.length > 0 && members.every(memberUid => readyUids.includes(memberUid));
-    const readyButton = document.getElementById("studyMemberReadyBtn");
-    if (readyButton) {
-        readyButton.hidden = room.status !== "waiting";
-        readyButton.disabled = studyRoomActionPending;
-        readyButton.classList.toggle("is-ready", readyUids.includes(uid));
-        readyButton.innerHTML = readyUids.includes(uid) ? '<i class="fas fa-check"></i> YOU ARE READY' : '<i class="far fa-circle"></i> MARK AS READY';
-    }
-    document.getElementById("studyHostStartBtn").disabled = studyRoomActionPending || !allReady;
+    document.getElementById("studyHostStartBtn").disabled = studyRoomActionPending;
     document.getElementById("studyHostStopBtn").disabled = studyRoomActionPending;
-    const pauseButton = document.getElementById("studyHostPauseBtn");
-    const resumeButton = document.getElementById("studyHostResumeBtn");
-    if (pauseButton) { pauseButton.hidden = !isHost || room.status !== "active" || !!room.pausedAt; pauseButton.disabled = studyRoomActionPending; }
-    if (resumeButton) { resumeButton.hidden = !isHost || room.status !== "active" || !room.pausedAt; resumeButton.disabled = studyRoomActionPending; }
     if (!studyRoomActionPending) {
-        document.getElementById("studyHostStartBtn").innerHTML = allReady ? '<i class="fas fa-play"></i> START SESSION' : '<i class="fas fa-hourglass-half"></i> WAITING FOR EVERYONE';
+        document.getElementById("studyHostStartBtn").innerHTML = '<i class="fas fa-play"></i> START SESSION';
         if (!endingStudyRoom) document.getElementById("studyHostStopBtn").innerHTML = room.status === "ending"
             ? '<i class="fas fa-rotate"></i> RETRY SAVE' : '<i class="fas fa-stop"></i> END SESSION';
     }
@@ -4221,115 +4245,36 @@ function renderStudyRoom(){
     notice.classList.remove("error");
     notice.textContent = activeStudyRoomNotice || (room.status === "ending"
         ? isHost ? "The timer is stopped. Retry saving the final time if needed." : "The host stopped the timer and is saving its final time."
-        : room.status === "waiting" ? `${readyUids.length}/${members.length} members ready. The host can start when everyone is ready.`
-        : room.pausedAt ? "The host paused the timer. Your study time is safely on hold."
-        : isHost ? "You are the host. You can pause, resume, or end this shared timer." : "The host controls the timer. Your clock stays synchronized with the room.");
+        : isHost ? "You are the host. Only you can start or end this shared timer." : "The host controls the timer. Your clock stays synchronized with the room.");
 
     loadStudyRoomParticipantProfiles(room);
     const participants = document.getElementById("studyLiveParticipants");
-    const memberCount = document.getElementById("studySessionMemberCount");
-    if (memberCount) memberCount.textContent = `${members.length} ${members.length === 1 ? "MEMBER" : "MEMBERS"}`;
     participants.replaceChildren();
-    if (!members.length) {
-        const empty = document.createElement("p");
-        empty.className = "study-session-members-empty";
-        empty.textContent = "No members are currently in this session.";
-        participants.append(empty);
-    }
     members.forEach(memberUid => {
+        const row = document.createElement("div");
+        row.className = "study-participant-row";
+        const chip = document.createElement("span");
+        chip.className = "study-participant-chip";
         const profile = activeStudyRoomProfiles.get(memberUid) || {};
-        const name = memberUid === room.ownerUid ? room.ownerUsername || profile.username || "Host" : memberUid === uid ? currentProfile?.username || "You" : profile.username || `Member ${memberUid.slice(0, 6)}`;
-        const card = document.createElement("article"); card.className = "study-session-member"; card.setAttribute("role", "listitem");
-        const open = document.createElement("button"); open.type = "button"; open.className = "study-session-member-profile";
-        open.setAttribute("aria-label", `View ${name}'s profile`);
-        const avatar = document.createElement("span"); avatar.className = "study-participant-avatar";
-        const photo = profile.avatarUrl || "";
-        if (photo) { const img = document.createElement("img"); img.src = photo; img.alt = ""; img.loading = "lazy"; img.onerror = () => { avatar.textContent = (name[0] || "M").toUpperCase(); }; avatar.append(img); }
-        else avatar.textContent = (name[0] || "M").toUpperCase();
-        const identity = document.createElement("span"); identity.className = "study-session-member-identity";
-        const nameLine = document.createElement("span"); nameLine.className = "study-session-member-name-line";
-        const label = document.createElement("strong"); label.className = "study-session-member-name"; label.textContent = name;
-        nameLine.append(label);
-        if (memberUid === room.ownerUid) {
-            const hostBadge = document.createElement("span"); hostBadge.className = "study-session-host-badge"; hostBadge.textContent = "HOST";
-            nameLine.append(hostBadge);
-        }
-        if (memberUid === uid) {
-            const youBadge = document.createElement("span"); youBadge.className = "study-session-you-badge"; youBadge.textContent = "YOU";
-            nameLine.append(youBadge);
-        }
-        const state = document.createElement("small");
-        const isReady = readyUids.includes(memberUid);
-        const stateLabel = room.status === "active"
-            ? room.pausedAt ? "IN SESSION · PAUSED" : "IN SESSION"
-            : room.status === "waiting" ? (isReady ? "READY" : "NOT READY")
-            : room.status.toUpperCase();
-        state.className = `study-session-member-status ${room.status === "active" ? "is-active" : room.status === "waiting" ? (isReady ? "is-ready" : "is-not-ready") : "is-ended"}`;
-        state.textContent = stateLabel;
-        identity.append(nameLine, state); open.append(avatar, identity); open.addEventListener("click", () => openStudyMemberProfile(memberUid)); card.append(open);
+        const name = memberUid === room.ownerUid
+            ? room.ownerUsername || profile.username || "Host"
+            : memberUid === uid ? currentProfile?.username || "You" : profile.username || `Member ${memberUid.slice(0, 6)}`;
+        chip.textContent = `${name}${memberUid === room.ownerUid ? " · HOST" : memberUid === uid ? " · YOU" : ""}`;
+        row.append(chip);
         if (isHost && memberUid !== uid && ["waiting", "active"].includes(room.status)) {
-            const kickButton = document.createElement("button"); kickButton.type = "button"; kickButton.className = "mini-action danger-action";
-            kickButton.textContent = studyRoomActionPending ? "REMOVING..." : "REMOVE"; kickButton.disabled = studyRoomActionPending;
-            kickButton.setAttribute("aria-label", `Remove ${name} from the Study Session`); kickButton.addEventListener("click", () => kickStudyRoomParticipant(memberUid, name, kickButton)); card.append(kickButton);
+            const kickButton = document.createElement("button");
+            kickButton.type = "button";
+            kickButton.className = "mini-action danger-action";
+            kickButton.textContent = studyRoomActionPending ? "REMOVING..." : "REMOVE";
+            kickButton.disabled = studyRoomActionPending;
+            kickButton.setAttribute("aria-label", `Remove ${name} from the Study Session`);
+            kickButton.addEventListener("click", () => kickStudyRoomParticipant(memberUid, name, kickButton));
+            row.append(kickButton);
         }
-        participants.append(card);
+        participants.append(row);
     });
     syncStudyRoomTicker();
 }
-
-function openStudyMemberProfile(memberUid) {
-    const room=activeStudyRoomData;if(!room||!room.memberUids?.includes(memberUid))return;
-    const profile=activeStudyRoomProfiles.get(memberUid)||{};
-    const name=memberUid===room.ownerUid?room.ownerUsername||profile.username||"Host":memberUid===auth.currentUser?.uid?currentProfile?.username||"You":profile.username||"Member";
-    const photo=profile.avatarUrl||"";
-    const modal=document.getElementById("studyMemberProfileModal"),avatar=document.getElementById("studyMemberModalAvatar");
-    if (!modal || !avatar) return;
-    avatar.replaceChildren();
-    if(photo){const img=document.createElement("img");img.src=photo;img.alt="";avatar.append(img);}else avatar.textContent=(name[0]||"M").toUpperCase();
-    document.getElementById("studyMemberModalName").textContent=name;
-    document.getElementById("studyMemberModalUsername").textContent=profile.username?"@"+profile.username:(memberUid===auth.currentUser?.uid?"Your profile":"Study member");
-    const ready=(room.readyUids||[]).includes(memberUid),state=document.getElementById("studyMemberModalStatus");
-    state.textContent=room.status==="waiting"?(ready?"READY":"NOT READY"):(room.pausedAt?"SESSION PAUSED":"IN SESSION");
-    state.className="study-member-modal-status "+(room.status==="waiting"?(ready?"ready":"not-ready"):(room.pausedAt?"not-ready":"ready"));
-    const messageButton=document.getElementById("studyMemberMessageBtn");messageButton.hidden=memberUid===auth.currentUser?.uid||!["waiting","active"].includes(room.status);
-    messageButton.onclick=()=>{modal.hidden=true;openStudyPrivateChat(memberUid,name);};document.getElementById("studyPrivateChatPanel").hidden=true;modal.hidden=false;
-}
-async function openStudyPrivateChat(targetUid,targetName) {
-    const room=activeStudyRoomData,uid=auth.currentUser?.uid;if(!room||!uid||!room.memberUids?.includes(targetUid)||targetUid===uid)return;
-    if(studyPrivateChatUnsubscribe)studyPrivateChatUnsubscribe();studyPrivateChatTargetUid=targetUid;
-    document.getElementById("studyPrivateChatPanel").hidden=false;document.getElementById("studyPrivateChatTitle").textContent="Chat with "+targetName;
-    const chatId=[uid,targetUid].sort().join("_"),messages=document.getElementById("studyPrivateChatMessages");messages.replaceChildren();
-    try {
-        const chatRef=doc(db,"studyRooms",room.id,"privateChats",chatId);
-        await setDoc(chatRef,{memberUids:[uid,targetUid].sort(),updatedAt:serverTimestamp()},{merge:true});
-        if(activeStudyRoomId!==room.id||studyPrivateChatTargetUid!==targetUid)return;
-    } catch(error) { console.error("Could not initialize private chat:",error); messages.textContent="Private chat could not be opened."; return; }
-    studyPrivateChatUnsubscribe=onSnapshot(query(collection(db,"studyRooms",room.id,"privateChats",chatId,"messages"),orderBy("createdAt","asc")),snap=>{
-        if(activeStudyRoomId!==room.id||studyPrivateChatTargetUid!==targetUid)return;messages.replaceChildren();
-        if(snap.empty){const p=document.createElement("p");p.className="study-chat-empty";p.textContent="Start a private conversation.";messages.append(p);return;}
-        snap.forEach(item=>{const data=item.data(),bubble=document.createElement("article");bubble.className="study-chat-message"+(data.senderUid===uid?" mine":"");
-            const sender=document.createElement("strong");sender.textContent=data.senderUid===uid?"You":data.senderUsername||targetName;
-            const body=document.createElement("p");body.textContent=data.text||"";const time=document.createElement("time"),ms=studyRoomTimestampMillis(data.createdAt);
-            time.textContent=ms?new Date(ms).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):"Sending…";bubble.append(sender,body,time);messages.append(bubble);});
-        messages.scrollTop=messages.scrollHeight;
-    },error=>{console.error("Private Study chat sync failed:",error);messages.textContent="Private chat could not be loaded.";});
-}
-const privateChatForm=document.getElementById("studyPrivateChatForm");
-if(privateChatForm)privateChatForm.addEventListener("submit",async event=>{
-    event.preventDefault();const room=activeStudyRoomData,uid=auth.currentUser?.uid,targetUid=studyPrivateChatTargetUid;
-    const input=document.getElementById("studyPrivateChatInput"),button=document.getElementById("studyPrivateChatSendBtn"),value=input?.value.trim();
-    if(!room||!uid||!targetUid||!value||!room.memberUids?.includes(targetUid)||studyRoomChatSending)return;
-    studyRoomChatSending=true;button.disabled=true;
-    try{const chatId=[uid,targetUid].sort().join("_");await addDoc(collection(db,"studyRooms",room.id,"privateChats",chatId,"messages"),{senderUid:uid,recipientUid:targetUid,senderUsername:String(currentProfile?.username||"Member").slice(0,80),text:value.slice(0,1000),createdAt:serverTimestamp()});input.value="";input.focus();}
-    catch(error){console.error("Private Study Session chat send failed.",{operation:"create studyRooms/{roomId}/privateChats/{chatId}/messages/{messageId}",roomId:room.id,code:error?.code||"unknown",message:error?.message||"Unknown Firestore error"});showAppPopup("Could not send your private message.",{error:true});}
-    finally{studyRoomChatSending=false;button.disabled=false;}
-});
-const closeMemberModal=document.getElementById("studyMemberModalClose");
-const memberModalBackdrop=document.getElementById("studyMemberModalBackdrop");
-if(memberModalBackdrop)memberModalBackdrop.addEventListener("click",()=>closeMemberModal?.click());
-if(closeMemberModal)closeMemberModal.addEventListener("click",()=>{if(studyPrivateChatUnsubscribe)studyPrivateChatUnsubscribe();studyPrivateChatUnsubscribe=null;studyPrivateChatTargetUid=null;document.getElementById("studyMemberProfileModal").hidden=true;});
-const closePrivateChat=document.getElementById("studyPrivateChatBack");
-if(closePrivateChat)closePrivateChat.addEventListener("click",()=>{if(studyPrivateChatUnsubscribe)studyPrivateChatUnsubscribe();studyPrivateChatUnsubscribe=null;studyPrivateChatTargetUid=null;document.getElementById("studyPrivateChatPanel").hidden=true;});
 
 function renderStudyRoomChat(docs) {
     const container = document.getElementById("studyChatMessages");
@@ -4372,19 +4317,14 @@ if (studyChatForm) studyChatForm.addEventListener("submit", async event => {
     try {
         await addDoc(collection(db, "studyRooms", room.id, "messages"), {
             senderUid: user.uid,
-            senderUsername: String(currentProfile?.username || user.displayName || "Member").slice(0, 80),
+            senderUsername: currentProfile?.username || user.displayName || "Member",
             text: textValue.slice(0, 1000),
             createdAt: serverTimestamp()
         });
         input.value = "";
         input.focus();
     } catch (error) {
-        console.error("Could not send Study Session chat message.", {
-            operation: "create studyRooms/{roomId}/messages/{messageId}",
-            roomId: room.id,
-            code: error?.code || "unknown",
-            message: error?.message || "Unknown Firestore error"
-        });
+        console.error("Could not send Study Session chat message:", error);
         showAppPopup("Could not send your message. Check your connection and try again.", { error: true });
     } finally {
         studyRoomChatSending = false;
@@ -4431,7 +4371,7 @@ function tickStudyRoom(){
     if (room.status === "waiting") {
         stopStudyRoomTicker();
         clock.textContent = room.mode === "countdown" ? studyFormatClock(room.durationSeconds) : "00:00:00";
-        subtext.textContent = "Waiting for everyone to be ready";
+        subtext.textContent = "Waiting for the host to start";
         return;
     }
     if (room.status === "ending") {
@@ -4447,7 +4387,6 @@ function tickStudyRoom(){
         return;
     }
     const value = studyRoomRemaining(room);
-    if (room.pausedAt) { clock.textContent = studyFormatClock(value ?? 0); subtext.textContent = "PAUSED BY HOST"; return; }
     if (value === null) {
         clock.textContent = "--:--:--";
         subtext.textContent = "Synchronizing session start…";
@@ -4456,39 +4395,34 @@ function tickStudyRoom(){
     clock.textContent = studyFormatClock(value);
     subtext.textContent = room.mode === "stopwatch" ? "Elapsed study time" :
         `Time remaining${room.targetEndAt ? ` • ends ${new Date(studyRoomTimestampMillis(room.targetEndAt)).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}`;
-    if (!room.pausedAt && room.mode !== "stopwatch" && value <= 0 && room.ownerUid === auth.currentUser?.uid) endStudyRoom(true);
+    if (room.mode !== "stopwatch" && value <= 0 && room.ownerUid === auth.currentUser?.uid) endStudyRoom(true);
 }
-const readyStudyMemberBtn=document.getElementById("studyMemberReadyBtn");
-if(readyStudyMemberBtn)readyStudyMemberBtn.addEventListener("click",async()=>{
-    const room=activeStudyRoomData, uid=auth.currentUser?.uid;
-    if(!room||!uid||room.status!=="waiting"||studyRoomActionPending)return;
-    studyRoomActionPending=true;renderStudyRoom();
-    try{await manageStudyRoomCall({action:"ready",roomId:room.id,ready:!(room.readyUids||[]).includes(uid)});}
-    catch(error){showAppPopup(studyRoomActionError(error,"update readiness"),{error:true});}
-    finally{studyRoomActionPending=false;if(activeStudyRoomData)renderStudyRoom();}
-});
 const startStudyHostBtn=document.getElementById("studyHostStartBtn");
 if(startStudyHostBtn)startStudyHostBtn.addEventListener("click",async()=>{
-    const room=activeStudyRoomData, roomId=activeStudyRoomId, ready=room?.readyUids||[];
-    if(!room||room.ownerUid!==auth.currentUser?.uid||room.status!=="waiting"||!room.memberUids?.length||!room.memberUids.every(memberUid=>ready.includes(memberUid))||studyRoomActionPending)return;
-    studyRoomActionPending=true;renderStudyRoom();
-    try{await manageStudyRoomCall({action:"start",roomId});}
-    catch(error){showAppPopup(studyRoomActionError(error,"start"),{error:true});}
-    finally{studyRoomActionPending=false;if(activeStudyRoomId===roomId&&activeStudyRoomData)renderStudyRoom();}
-});
-const pauseStudyHostBtn=document.getElementById("studyHostPauseBtn");
-if(pauseStudyHostBtn)pauseStudyHostBtn.addEventListener("click",async()=>{
-    const room=activeStudyRoomData;if(!room||room.ownerUid!==auth.currentUser?.uid||room.status!=="active"||room.pausedAt||studyRoomActionPending)return;
-    studyRoomActionPending=true;renderStudyRoom();try{await manageStudyRoomCall({action:"pause",roomId:room.id});}
-    catch(error){showAppPopup(studyRoomActionError(error,"pause"),{error:true});}
-    finally{studyRoomActionPending=false;if(activeStudyRoomData)renderStudyRoom();}
-});
-const resumeStudyHostBtn=document.getElementById("studyHostResumeBtn");
-if(resumeStudyHostBtn)resumeStudyHostBtn.addEventListener("click",async()=>{
-    const room=activeStudyRoomData;if(!room||room.ownerUid!==auth.currentUser?.uid||room.status!=="active"||!room.pausedAt||studyRoomActionPending)return;
-    studyRoomActionPending=true;renderStudyRoom();try{await manageStudyRoomCall({action:"resume",roomId:room.id});}
-    catch(error){showAppPopup(studyRoomActionError(error,"resume"),{error:true});}
-    finally{studyRoomActionPending=false;if(activeStudyRoomData)renderStudyRoom();}
+    const roomId = activeStudyRoomId;
+    if (!activeStudyRoomData || activeStudyRoomData.ownerUid !== auth.currentUser?.uid ||
+        activeStudyRoomData.status !== "waiting" || studyRoomActionPending) return;
+    studyRoomActionPending = true;
+    renderStudyRoom();
+    startStudyHostBtn.textContent = "STARTING...";
+    try {
+        await runTransaction(db, async transaction => {
+            const roomRef = doc(db, "studyRooms", roomId);
+            const snapshot = await transaction.get(roomRef);
+            if (!snapshot.exists()) throw new Error("This Study Session no longer exists.");
+            const room = snapshot.data();
+            if (room.ownerUid !== auth.currentUser?.uid || room.status !== "waiting") {
+                throw new Error("Only the host can start a waiting Study Session.");
+            }
+            transaction.update(roomRef, { status: "active", startedAt: serverTimestamp() });
+        });
+    } catch (error) {
+        console.error("Could not start Study Session:", error);
+        showAppPopup(studyRoomActionError(error, "start"), { error: true });
+    } finally {
+        studyRoomActionPending = false;
+        if (activeStudyRoomId === roomId && activeStudyRoomData) renderStudyRoom();
+    }
 });
 const stopStudyHostBtn=document.getElementById("studyHostStopBtn");
 if(stopStudyHostBtn)stopStudyHostBtn.addEventListener("click",()=>endStudyRoom(false));
@@ -4585,8 +4519,6 @@ async function endStudyRoom(auto){
 function closeActiveStudyRoom(){
     if (studyRoomChatUnsubscribe) studyRoomChatUnsubscribe();
     studyRoomChatUnsubscribe = null;
-    if (studyPrivateChatUnsubscribe) studyPrivateChatUnsubscribe();
-    studyPrivateChatUnsubscribe = null; studyPrivateChatTargetUid = null;
     if (activeStudyRoomUnsubscribe) activeStudyRoomUnsubscribe();
     if (activeStudyRoomRemovalUnsubscribe) activeStudyRoomRemovalUnsubscribe();
     activeStudyRoomUnsubscribe = null;
@@ -4625,14 +4557,245 @@ async function saveStudyRoomCompletion(roomId) {
     });
 }
 
+
 async function leaveStudyRoomTransaction(roomId) {
-    const response = await manageStudyRoomCall({ action: "leave", roomId });
-    return response.data || {};
+    const uid = auth.currentUser?.uid;
+
+    if (!uid) {
+        throw new Error("Please sign in first.");
+    }
+
+    const roomRef = doc(db, "studyRooms", roomId);
+    const completionRef = doc(
+        db,
+        "studyRoomCompletions",
+        `${roomId}_${uid}`
+    );
+
+    return await runTransaction(db, async (transaction) => {
+        // Read room first.
+        const roomSnapshot = await transaction.get(roomRef);
+
+        if (!roomSnapshot.exists()) {
+            throw new Error("This Study Session no longer exists.");
+        }
+
+        const room = roomSnapshot.data();
+        const members = Array.isArray(room.memberUids)
+            ? room.memberUids
+            : [];
+
+        if (!members.includes(uid)) {
+            throw new Error("You are not a participant in this session.");
+        }
+
+        if (!["waiting", "active"].includes(room.status)) {
+            throw new Error("This Study Session is no longer active.");
+        }
+
+        if (
+            room.status === "active" &&
+            (!room.startedAt || typeof room.startedAt.toMillis !== "function")
+        ) {
+            throw new Error("The session start time is not available.");
+        }
+
+        const remainingMembers = members.filter(
+            memberUid => memberUid !== uid
+        );
+
+        const isHost = room.ownerUid === uid;
+        const nextHostUid = isHost ? remainingMembers[0] : null;
+
+        // Read required documents before writing.
+        let profileSnapshot = null;
+        let completionSnapshot = null;
+
+        if (nextHostUid) {
+            profileSnapshot = await transaction.get(
+                doc(db, "publicProfiles", nextHostUid)
+            );
+        }
+
+        if (room.status === "active") {
+            completionSnapshot = await transaction.get(completionRef);
+        }
+
+        const revision =
+            (Number(room.participantEventRevision) || 0) + 1;
+
+        const updates = {
+            memberUids: remainingMembers,
+            participantEventRevision: revision,
+            lastParticipantEvent: {
+                uid,
+                actorUid: uid,
+                action: "left",
+                revision,
+                createdAt: serverTimestamp()
+            }
+        };
+
+        // Transfer host ownership if the current host leaves.
+        if (isHost && nextHostUid) {
+            updates.ownerUid = nextHostUid;
+            updates.ownerUsername = profileSnapshot?.exists()
+                ? profileSnapshot.data().username || "Member"
+                : "Member";
+        }
+
+        // Host leaves and nobody remains.
+        else if (isHost && remainingMembers.length === 0) {
+            if (room.status === "waiting") {
+                updates.status = "cancelled";
+                updates.endedAt = serverTimestamp();
+            } else {
+                const startedMillis = room.startedAt.toMillis();
+                const nowMillis = Date.now();
+
+                let effectiveEndMillis = nowMillis;
+
+                if (room.mode === "countdown") {
+                    const targetMillis =
+                        startedMillis +
+                        (Number(room.durationSeconds) || 0) * 1000;
+
+                    effectiveEndMillis = Math.min(
+                        effectiveEndMillis,
+                        targetMillis
+                    );
+
+                } else if (
+                    room.mode === "until" &&
+                    room.targetEndAt &&
+                    typeof room.targetEndAt.toMillis === "function"
+                ) {
+                    effectiveEndMillis = Math.min(
+                        effectiveEndMillis,
+                        room.targetEndAt.toMillis()
+                    );
+                }
+
+                const finalSeconds = Math.max(
+                    0,
+                    Math.floor(
+                        (effectiveEndMillis - startedMillis) / 1000
+                    )
+                );
+
+                updates.status = "completed";
+                updates.endedAt = serverTimestamp();
+                updates.finalSeconds = finalSeconds;
+                updates.autoEnded = false;
+            }
+        }
+
+        // Save this participant's study time when leaving an active room.
+        if (
+            room.status === "active" &&
+            !completionSnapshot?.exists()
+        ) {
+            const startedMillis = room.startedAt.toMillis();
+            const nowMillis = Date.now();
+
+            let effectiveEndMillis = nowMillis;
+
+            if (room.mode === "countdown") {
+                effectiveEndMillis = Math.min(
+                    effectiveEndMillis,
+                    startedMillis +
+                        (Number(room.durationSeconds) || 0) * 1000
+                );
+
+            } else if (
+                room.mode === "until" &&
+                room.targetEndAt &&
+                typeof room.targetEndAt.toMillis === "function"
+            ) {
+                effectiveEndMillis = Math.min(
+                    effectiveEndMillis,
+                    room.targetEndAt.toMillis()
+                );
+            }
+
+            const durationSeconds = Math.max(
+                0,
+                Math.floor(
+                    (effectiveEndMillis - startedMillis) / 1000
+                )
+            );
+
+            if (durationSeconds > 0) {
+                transaction.set(completionRef, {
+                    roomId,
+                    uid,
+                    durationSeconds,
+                    mode: room.mode,
+                    startedAt: room.startedAt,
+                    endedAt: serverTimestamp(),
+                    completedAt: serverTimestamp()
+                });
+            }
+        }
+
+        transaction.update(roomRef, updates);
+
+        return {
+            status: updates.status || room.status,
+            ownerUid: updates.ownerUid || room.ownerUid,
+            hostTransferred: Boolean(isHost && nextHostUid)
+        };
+    });
 }
 
+
 async function kickStudyRoomParticipantTransaction(roomId, targetUid) {
-    const response = await manageStudyRoomCall({ action: "kick", roomId, targetUid });
-    return response.data || {};
+    const actorUid = auth.currentUser?.uid;
+    const roomRef = doc(db, "studyRooms", roomId);
+    const removalRef = doc(db, "studyRoomRemovals", `${roomId}_${targetUid}`);
+    const completionRef = doc(db, "studyRoomCompletions", `${roomId}_${targetUid}`);
+    return runTransaction(db, async transaction => {
+        const snapshot = await transaction.get(roomRef);
+        if (!snapshot.exists()) throw new Error("This Study Session no longer exists.");
+        const room = snapshot.data();
+        const members = room.memberUids || [];
+        const kickedUids = room.kickedUids || [];
+        if (!actorUid || room.ownerUid !== actorUid || !["waiting", "active"].includes(room.status)) {
+            throw new Error("Only the host can remove a participant from a live Study Session.");
+        }
+        if (!targetUid || targetUid === actorUid || !members.includes(targetUid) || kickedUids.includes(targetUid)) {
+            throw new Error("Choose a current participant to remove.");
+        }
+        let completionSnapshot = null;
+        if (room.status === "active") completionSnapshot = await transaction.get(completionRef);
+        const revision = (Number(room.participantEventRevision) || 0) + 1;
+        const event = { uid: targetUid, actorUid, action: "kicked", revision, createdAt: serverTimestamp() };
+        transaction.update(roomRef, {
+            memberUids: members.filter(memberUid => memberUid !== targetUid),
+            kickedUids: [...kickedUids, targetUid],
+            participantEventRevision: revision,
+            lastParticipantEvent: event
+        });
+        transaction.set(removalRef, {
+            roomId,
+            uid: targetUid,
+            roomName: room.name || "Study Session",
+            type: "kicked",
+            createdAt: serverTimestamp()
+        });
+        if (room.status === "active" && !completionSnapshot.exists()) {
+            const endedAt = serverTimestamp();
+            transaction.set(completionRef, {
+                roomId,
+                uid: targetUid,
+                durationSeconds: studyRoomElapsedSeconds(room, Date.now()),
+                mode: room.mode,
+                startedAt: room.startedAt,
+                endedAt,
+                completedAt: endedAt
+            });
+        }
+    });
 }
 
 async function leaveStudyRoom(roomId = activeStudyRoomId, button = document.getElementById("studyLeaveRoomBtn")) {
@@ -5087,107 +5250,33 @@ function initStudyLeaderboardUpdates(uid) {
 let activeLeagueId = null;
 let activeLeagueData = null;
 
-const LEAGUE_INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const LEAGUE_INVITE_LENGTH = 26;
-
 function makeInviteCode() {
-    const bytes = new Uint8Array(LEAGUE_INVITE_LENGTH);
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const bytes = new Uint8Array(8);
     crypto.getRandomValues(bytes);
-    return [...bytes].map(byte => LEAGUE_INVITE_ALPHABET[byte & 31]).join("");
-}
-
-function normalizeLeagueInviteCode(value) {
-    const code = String(value || "").trim().replace(/\s+/g, "").toUpperCase();
-    const validCode = new RegExp(`^[${LEAGUE_INVITE_ALPHABET}]{${LEAGUE_INVITE_LENGTH}}$`);
-    if (!validCode.test(code)) {
-        throw new Error(`Invite codes must be ${LEAGUE_INVITE_LENGTH} characters using the displayed alphabet.`);
-    }
-    return code;
-}
-
-async function hashLeagueInviteCode(value) {
-    const code = normalizeLeagueInviteCode(value);
-    const bytes = new TextEncoder().encode(code);
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-    const hash = [...digest].map(byte => byte.toString(16).padStart(2, "0")).join("");
-    return { code, hash };
-}
-
-async function makeUniqueLeagueInvite() {
-    for (let attempt = 0; attempt < 5; attempt++) {
-        const { code, hash } = await hashLeagueInviteCode(makeInviteCode());
-        const existing = await getDoc(doc(db, "leagueInviteLookups", hash));
-        if (!existing.exists()) return { code, hash };
-    }
-    throw new Error("Could not allocate a unique invite code. Please retry.");
-}
-
-async function readLeagueInvite(leagueId) {
-    const snapshot = await getDoc(doc(db, "leagues", leagueId, "private", "invite"));
-    return snapshot.exists() ? snapshot.data() : null;
-}
-
-function leagueInviteExpiryMessage(lookup) {
-    if (!lookup?.expiresAt) return "";
-    const expiresAt = typeof lookup.expiresAt.toMillis === "function"
-        ? lookup.expiresAt.toMillis()
-        : new Date(lookup.expiresAt).getTime();
-    return Number.isFinite(expiresAt) && expiresAt <= Date.now()
-        ? "This invite code has expired."
-        : "";
+    return [...bytes].map(byte => alphabet[byte % alphabet.length]).join("");
 }
 
 async function loadMyLeagues() {
     const list = document.getElementById("myLeaguesList");
-    const user = auth.currentUser;
-
-    if (!list || !user) return;
-
+    if (!list || !auth.currentUser) return;
     list.textContent = "Loading leagues...";
-
     try {
-        const q = query(
-            collection(db, "leagues"),
-            where("memberUids", "array-contains", user.uid)
-        );
-        const snap = await getDocs(q);
-
+        const snap = await runFirestoreOperation("query leagues where memberUids array-contains the signed-in UID",
+            () => getDocs(query(collection(db, "leagues"), where("memberUids", "array-contains", auth.currentUser.uid))));
         list.replaceChildren();
-
-        if (snap.empty) {
-            list.textContent = "You are not in a league yet.";
-            return;
-        }
-
+        if (snap.empty) { list.textContent = "You are not in a league yet. Create one or join with a code."; return; }
         snap.forEach(item => {
             const league = item.data();
-
-            const row = document.createElement("div");
-            row.className = "friend-list-row";
-
-            const title = document.createElement("strong");
-            title.textContent = league.name || "Study League";
-
-            const button = document.createElement("button");
-            button.className = "mini-action";
-            button.textContent = "OPEN";
+            const row = document.createElement("div"); row.className = "friend-list-row";
+            const title = document.createElement("strong"); title.textContent = league.name || "Study League";
+            const button = document.createElement("button"); button.className = "mini-action"; button.textContent = "OPEN";
             button.addEventListener("click", () => openLeague(item.id, league));
-
-            row.append(title, button);
-            list.append(row);
+            row.append(title, button); list.append(row);
         });
-
-        if (!activeLeagueId) {
-            openLeague(snap.docs[0].id, snap.docs[0].data());
-        }
-
+        if (!activeLeagueId && !snap.empty) openLeague(snap.docs[0].id, snap.docs[0].data());
     } catch (error) {
-        console.error("Could not load the signed-in user's Leagues.", {
-            operation: "list leagues filtered by memberUids",
-            projectId: db.app.options.projectId,
-            code: error?.code || "unknown",
-            message: error?.message || "Unknown Firestore error"
-        });
+        logFirestoreFailure("query leagues where memberUids array-contains the signed-in UID", error);
         list.textContent = `Could not load leagues (${error.code || error.message}).`;
     }
 }
@@ -5199,221 +5288,45 @@ async function createLeague() {
     if (!user || name.length < 3) { status.textContent = "Enter a league name with at least 3 characters."; return; }
     const btn = document.getElementById("createLeagueBtn"); btn.disabled = true; btn.textContent = "CREATING...";
     try {
-        const { code, hash } = await makeUniqueLeagueInvite();
+        const code = makeInviteCode();
         const ref = doc(collection(db, "leagues"));
-        const inviteRef = doc(db, "leagues", ref.id, "private", "invite");
-        const lookupRef = doc(db, "leagueInviteLookups", hash);
-        const batch = writeBatch(db);
-        const league = { name, ownerUid: user.uid, memberUids: [user.uid], createdAt: serverTimestamp() };
-        batch.set(ref, league);
-        batch.set(inviteRef, {
-            code,
-            lookupHash: hash,
-            active: true,
-            createdBy: user.uid,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp()
-        });
-        batch.set(lookupRef, { leagueId: ref.id, active: true, createdAt: serverTimestamp() });
-        await batch.commit();
+        const league = { name, ownerUid: user.uid, inviteCode: code, memberUids: [user.uid], createdAt: serverTimestamp() };
+        await setDoc(ref, league);
         status.textContent = `League created! Invite code: ${code}`;
         document.getElementById("leagueNameInput").value = "";
         await loadMyLeagues();
         await openLeague(ref.id, { ...league, createdAt: new Date() });
-    } catch (error) {
-        console.error("Could not create Study League:", error);
-        status.textContent = `Could not create league (${error.code || error.message}): ${error.message || "Please retry."}`;
-    }
+    } catch (error) { console.error(error); status.textContent = `Could not create league (${error.code || "error"}): ${error.message || "Unknown error"}. Firebase project: fantzawya-3ama. Check Firestore Rules in this exact project.`; }
     finally { btn.disabled = false; btn.textContent = "CREATE LEAGUE"; }
 }
 
 async function joinLeague() {
     const user = auth.currentUser;
-    const rawCode = document.getElementById("leagueCodeInput").value;
+    const code = document.getElementById("leagueCodeInput").value.trim().toUpperCase();
     const status = document.getElementById("leagueJoinStatus");
-    if (!user) { status.textContent = "Sign in before joining a League."; return; }
-
-    const btn = document.getElementById("joinLeagueBtn");
-    btn.disabled = true;
-    btn.textContent = "JOINING...";
+    if (!user || !code) { status.textContent = "Enter an invite code."; return; }
+    const btn = document.getElementById("joinLeagueBtn"); btn.disabled = true; btn.textContent = "JOINING...";
     try {
-        const { hash } = await hashLeagueInviteCode(rawCode);
-        const lookupRef = doc(db, "leagueInviteLookups", hash);
-        const lookupSnapshot = await getDoc(lookupRef);
-        if (!lookupSnapshot.exists()) throw new Error("Invalid invite code. Check the code and try again.");
-
-        const lookup = lookupSnapshot.data();
-        if (lookup.active !== true) throw new Error("This invite code has been revoked.");
-        const expiryMessage = leagueInviteExpiryMessage(lookup);
-        if (expiryMessage) throw new Error(expiryMessage);
-        if (typeof lookup.leagueId !== "string" || !lookup.leagueId || lookup.leagueId.includes("/")) {
-            throw new Error("This invite code is duplicated or invalid. Ask the League owner to rotate it.");
-        }
-
-        const leagueRef = doc(db, "leagues", lookup.leagueId);
-        const claimRef = doc(db, "leagues", lookup.leagueId, "joinClaims", user.uid);
-        const claim = { uid: user.uid, lookupHash: hash, createdAt: serverTimestamp() };
-
-        // A valid claim grants this user a read of the target League, but not membership.
-        await setDoc(claimRef, claim);
-        const leagueSnapshot = await getDoc(leagueRef);
-        if (!leagueSnapshot.exists()) throw new Error("This League is no longer available.");
-        const league = leagueSnapshot.data();
-        if (!Array.isArray(league.memberUids) ||
-            league.memberUids.some(memberUid => typeof memberUid !== "string") ||
-            !league.memberUids.includes(league.ownerUid)) {
-            throw new Error("This League has invalid membership data. Contact its owner.");
-        }
-
-        if (league.memberUids.includes(user.uid)) {
-            status.textContent = `You are already a member of ${league.name || "this League"}.`;
-            document.getElementById("leagueCodeInput").value = "";
-            await loadMyLeagues();
-            await openLeague(lookup.leagueId, league);
-            return;
-        }
-        if (league.memberUids.length >= 100) {
-            throw new Error("This League has reached its 100-member limit.");
-        }
-
-        const batch = writeBatch(db);
-        batch.set(claimRef, { uid: user.uid, lookupHash: hash, createdAt: serverTimestamp() });
-        batch.update(leagueRef, { memberUids: [...league.memberUids, user.uid] });
-        await batch.commit();
-
-        const joinedSnapshot = await getDoc(leagueRef);
-        if (!joinedSnapshot.exists()) throw new Error("The League could not be loaded after joining.");
-        const joinedLeague = joinedSnapshot.data();
-        status.textContent = `Joined ${joinedLeague.name || "the Study League"}!`;
+        const matches = await runFirestoreOperation("query leagues by inviteCode",
+            () => getDocs(query(collection(db, "leagues"), where("inviteCode", "==", code))));
+        if (matches.empty) throw new Error("Invite code not found. Check the code and try again.");
+        const leagueDoc = matches.docs[0]; const league = leagueDoc.data();
+        if (league.memberUids.includes(user.uid)) throw new Error("You are already a member of this league.");
+        await runFirestoreOperation("add the signed-in UID to leagues/{leagueId}.memberUids",
+            () => updateDoc(doc(db, "leagues", leagueDoc.id), { memberUids: [...league.memberUids, user.uid] }));
+        status.textContent = `Joined ${league.name}!`;
         document.getElementById("leagueCodeInput").value = "";
         await loadMyLeagues();
-        await openLeague(lookup.leagueId, joinedLeague);
-    } catch (error) {
-        console.error("Could not join Study League:", error);
-        let message = error.message || "Unknown error";
-        if (error.code === "permission-denied") {
-            message = "Firestore rejected the join claim or membership update. Confirm the latest League rules are published and the invite is active.";
-        }
-        status.textContent = `Could not join: ${message}`;
-    } finally {
-        btn.disabled = false;
-        btn.textContent = "JOIN LEAGUE";
-    }
+        await openLeague(leagueDoc.id, { ...league, memberUids: [...league.memberUids, user.uid] });
+    } catch (error) { console.error(error); status.textContent = `Could not join: ${error.code || error.message}`; }
+    finally { btn.disabled = false; btn.textContent = "JOIN LEAGUE"; }
 }
 
 async function openLeague(leagueId, league) {
     activeLeagueId = leagueId; activeLeagueData = league;
     document.getElementById("activeLeagueTitle").textContent = league.name || "Study League";
-    const inviteControls = document.getElementById("leagueInviteControls");
-    inviteControls.hidden = league.ownerUid !== auth.currentUser?.uid;
-    await Promise.all([loadLeagueTasks(), loadLeagueRanking(), refreshLeagueInviteDisplay(leagueId)]);
-}
-
-async function refreshLeagueInviteDisplay(leagueId) {
-    const display = document.getElementById("activeLeagueCode");
-    const copyButton = document.getElementById("copyLeagueInviteBtn");
-    copyButton.disabled = true;
-    try {
-        const invite = await readLeagueInvite(leagueId);
-        if (!invite) {
-            display.textContent = "No invite code is configured for this League.";
-            return;
-        }
-        if (!invite.active) {
-            display.textContent = "The League invite code has been revoked.";
-            return;
-        }
-        display.textContent = `Invite code: ${invite.code} • Share this code with friends.`;
-        copyButton.disabled = false;
-    } catch (error) {
-        console.error("Could not read the private League invite:", error);
-        display.textContent = `Could not load invite code (${error.code || error.message}).`;
-    }
-}
-
-async function copyActiveLeagueInvite() {
-    if (!activeLeagueId) return;
-    try {
-        const invite = await readLeagueInvite(activeLeagueId);
-        if (!invite?.active || !invite.code) throw new Error("This League has no active invite code.");
-        await navigator.clipboard.writeText(invite.code);
-        document.getElementById("activeLeagueCode").textContent = "Invite code copied to clipboard.";
-    } catch (error) {
-        console.error("Could not copy the private League invite:", error);
-        appAlert(`Could not copy invite code: ${error.message || error.code}.`);
-    }
-}
-
-async function rotateLeagueInvite() {
-    const user = auth.currentUser;
-    if (!user || !activeLeagueId || activeLeagueData?.ownerUid !== user.uid) return;
-    if (!await appConfirm("Rotate this League's invite code? The previous code will stop working.")) return;
-
-    const button = document.getElementById("rotateLeagueInviteBtn");
-    button.disabled = true;
-    try {
-        const inviteRef = doc(db, "leagues", activeLeagueId, "private", "invite");
-        const previousInvite = await readLeagueInvite(activeLeagueId);
-        if (!previousInvite?.lookupHash) throw new Error("The current invite is missing. Run the League invite migration first.");
-        const oldLookupRef = doc(db, "leagueInviteLookups", previousInvite.lookupHash);
-        const oldLookupSnapshot = await getDoc(oldLookupRef);
-        if (!oldLookupSnapshot.exists() || oldLookupSnapshot.data().leagueId !== activeLeagueId) {
-            throw new Error("The current invite lookup is inconsistent. Contact the League owner.");
-        }
-
-        const { code, hash } = await makeUniqueLeagueInvite();
-        if (hash === previousInvite.lookupHash) throw new Error("A duplicate invite code was generated. Please retry.");
-        const batch = writeBatch(db);
-        if (oldLookupSnapshot.data().active === true) batch.update(oldLookupRef, { active: false });
-        batch.set(doc(db, "leagueInviteLookups", hash), {
-            leagueId: activeLeagueId,
-            active: true,
-            createdAt: serverTimestamp()
-        });
-        batch.update(inviteRef, {
-            code,
-            lookupHash: hash,
-            active: true,
-            updatedAt: serverTimestamp()
-        });
-        await batch.commit();
-        document.getElementById("activeLeagueCode").textContent = `New invite code: ${code} • The previous code is revoked.`;
-        document.getElementById("copyLeagueInviteBtn").disabled = false;
-    } catch (error) {
-        console.error("Could not rotate Study League invite:", error);
-        appAlert(`Could not rotate invite code: ${error.message || error.code}.`);
-    } finally {
-        button.disabled = false;
-    }
-}
-
-async function revokeLeagueInvite() {
-    const user = auth.currentUser;
-    if (!user || !activeLeagueId || activeLeagueData?.ownerUid !== user.uid) return;
-    if (!await appConfirm("Revoke this League's invite code? Nobody will be able to join with it.")) return;
-
-    const button = document.getElementById("revokeLeagueInviteBtn");
-    button.disabled = true;
-    try {
-        const inviteRef = doc(db, "leagues", activeLeagueId, "private", "invite");
-        const invite = await readLeagueInvite(activeLeagueId);
-        if (!invite?.active || !invite.lookupHash) throw new Error("This League has no active invite code.");
-        const lookupRef = doc(db, "leagueInviteLookups", invite.lookupHash);
-        const lookupSnapshot = await getDoc(lookupRef);
-        if (!lookupSnapshot.exists() || lookupSnapshot.data().leagueId !== activeLeagueId) {
-            throw new Error("The invite lookup is inconsistent. Contact the League owner.");
-        }
-        const batch = writeBatch(db);
-        batch.update(lookupRef, { active: false });
-        batch.update(inviteRef, { active: false, updatedAt: serverTimestamp() });
-        await batch.commit();
-        await refreshLeagueInviteDisplay(activeLeagueId);
-    } catch (error) {
-        console.error("Could not revoke Study League invite:", error);
-        appAlert(`Could not revoke invite code: ${error.message || error.code}.`);
-    } finally {
-        button.disabled = false;
-    }
+    document.getElementById("activeLeagueCode").textContent = `Invite code: ${league.inviteCode || "—"} • Share this code with friends.`;
+    await Promise.all([loadLeagueTasks(), loadLeagueRanking()]);
 }
 
 async function loadLeagueTasks() {
@@ -5543,9 +5456,6 @@ async function addTodo() {
 
 document.getElementById("createLeagueBtn")?.addEventListener("click", createLeague);
 document.getElementById("joinLeagueBtn")?.addEventListener("click", joinLeague);
-document.getElementById("copyLeagueInviteBtn")?.addEventListener("click", copyActiveLeagueInvite);
-document.getElementById("rotateLeagueInviteBtn")?.addEventListener("click", rotateLeagueInvite);
-document.getElementById("revokeLeagueInviteBtn")?.addEventListener("click", revokeLeagueInvite);
 document.getElementById("addLeagueTaskBtn")?.addEventListener("click", addLeagueTask);
 document.getElementById("addTodoBtn")?.addEventListener("click", addTodo);
 
@@ -5588,7 +5498,6 @@ function stopAuthenticatedSubscriptions() {
         activeStudyRoomUnsubscribe,
         activeStudyRoomRemovalUnsubscribe,
         studyRoomChatUnsubscribe,
-        studyPrivateChatUnsubscribe,
         studyRoomStatsUnsubscribe,
         studySessionStatsUnsubscribe
     ].forEach(unsubscribe => unsubscribe?.());
@@ -5597,8 +5506,6 @@ function stopAuthenticatedSubscriptions() {
     activeStudyRoomUnsubscribe = null;
     activeStudyRoomRemovalUnsubscribe = null;
     studyRoomChatUnsubscribe = null;
-    studyPrivateChatUnsubscribe = null;
-    studyPrivateChatTargetUid = null;
     studyRoomStatsUnsubscribe = null;
     studySessionStatsUnsubscribe = null;
     stopStudyLeaderboardUpdates();
@@ -5650,5 +5557,7 @@ onAuthStateChanged(auth, async user => {
         authContainer.hidden = false;
     }
 });
+
+
 
 
