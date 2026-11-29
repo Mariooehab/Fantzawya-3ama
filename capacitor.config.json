@@ -1,0 +1,11 @@
+{
+  "appId": "com.fantzawya.study",
+  "appName": "Fantzawya 3ama",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}
