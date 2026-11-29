@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { onDocumentUpdated } = require('firebase-functions/v2/firestore');
 const { defineSecret } = require('firebase-functions/params');
@@ -337,6 +338,26 @@ ${JSON.stringify(safeContext)}
   }
 });
 
+
+// Create leagues through trusted server code so membership fields cannot be forged by clients.
+exports.createLeague = onCall({ region: 'us-central1' }, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in to create a Study League.');
+  const name = String(request.data?.name || '').trim();
+  if (name.length < 3 || name.length > 32) throw new HttpsError('invalid-argument', 'League names must contain 3 to 32 characters.');
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let inviteCode = '';
+  let available = false;
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    inviteCode = Array.from(crypto.randomBytes(8), byte => alphabet[byte % alphabet.length]).join('');
+    const existing = await adminDb.collection('leagues').where('inviteCode', '==', inviteCode).limit(1).get();
+    if (existing.empty) { available = true; break; }
+  }
+  if (!available) throw new HttpsError('resource-exhausted', 'Could not generate a unique invite code. Try again.');
+  const ref = adminDb.collection('leagues').doc();
+  const league = { name, ownerUid: request.auth.uid, inviteCode, memberUids: [request.auth.uid], createdAt: Timestamp.now() };
+  await ref.create(league);
+  return { leagueId: ref.id, name, ownerUid: request.auth.uid, inviteCode, memberUids: league.memberUids };
+});
 
 // Secure League joining: invite codes are checked only by trusted server code.
 // The client never reads inviteCode to discover a league and cannot edit memberUids.
