@@ -3987,119 +3987,25 @@ async function createStudyRoom(){
 
 async function respondStudyInvite(inviteId, roomId, accept, button = null) {
     const originalText = button?.textContent;
-
-    if (accept && button) {
-        button.disabled = true;
-        button.textContent = "JOINING...";
-    }
-
+    if (button) { button.disabled = true; button.textContent = accept ? "JOINING..." : "DECLINING..."; }
     try {
-        const uid = auth.currentUser?.uid;
-        if (!uid) throw new Error("Please sign in first.");
-
-        const inviteRef = doc(db, "studyRoomInvites", inviteId);
-        const roomRef = doc(db, "studyRooms", roomId);
-
+        if (!auth.currentUser?.uid) throw new Error("Please sign in first.");
         if (accept) {
-            await runTransaction(db, async (transaction) => {
-                // Read both documents before writing.
-                const [inviteSnapshot, roomSnapshot] = await Promise.all([
-                    transaction.get(inviteRef),
-                    transaction.get(roomRef)
-                ]);
-
-                if (!inviteSnapshot.exists()) {
-                    throw new Error("This invitation no longer exists.");
-                }
-
-                if (!roomSnapshot.exists()) {
-                    throw new Error("This Study Session no longer exists.");
-                }
-
-                const invite = inviteSnapshot.data();
-                const room = roomSnapshot.data();
-                const members = Array.isArray(room.memberUids)
-                    ? room.memberUids
-                    : [];
-                const kickedUids = Array.isArray(room.kickedUids)
-                    ? room.kickedUids
-                    : [];
-
-                if (
-                    invite.roomId !== roomId ||
-                    invite.recipientUid !== uid ||
-                    invite.senderUid !== room.ownerUid ||
-                    invite.status !== "pending" ||
-                    inviteId !== `${roomId}_${uid}`
-                ) {
-                    throw new Error("This invitation is no longer available.");
-                }
-
-                if (room.status !== "waiting") {
-                    throw new Error(
-                        "You can only join before the host starts the session."
-                    );
-                }
-
-                if (kickedUids.includes(uid)) {
-                    throw new Error(
-                        "The host removed you from this session."
-                    );
-                }
-
-                if (members.includes(uid)) {
-                    throw new Error("You are already in this session.");
-                }
-
-                if (
-                    !members.length ||
-                    !members.includes(room.ownerUid) ||
-                    members.length >= 100 ||
-                    members.some(memberUid => typeof memberUid !== "string")
-                ) {
-                    throw new Error(
-                        "This Study Session cannot accept more participants."
-                    );
-                }
-
-                // Add participant and accept invitation atomically.
-                transaction.update(roomRef, {
-                    memberUids: [...members, uid]
-                });
-
-                transaction.update(inviteRef, {
-                    status: "accepted",
-                    respondedAt: serverTimestamp()
-                });
-            });
-
+            await manageStudyRoomCall({ action: "join", roomId, inviteId });
             await openStudyRoom(roomId);
-
         } else {
-            await updateDoc(inviteRef, {
+            await updateDoc(doc(db, "studyRoomInvites", inviteId), {
                 status: "declined",
                 respondedAt: serverTimestamp()
             });
         }
-
     } catch (error) {
         console.error("Study Session invitation action failed:", error);
-
-        showAppPopup(
-            `Could not ${accept ? "join" : "decline"} invitation: ${
-                error?.message || "An unexpected error occurred."
-            }`,
-            { error: true }
-        );
-
+        showAppPopup(studyRoomActionError(error, accept ? "join" : "decline"), { error: true });
     } finally {
-        if (button?.isConnected) {
-            button.disabled = false;
-            button.textContent = originalText;
-        }
+        if (button) { button.disabled = false; button.textContent = originalText || (accept ? "ACCEPT" : "DECLINE"); }
     }
 }
-
 async function openStudyRoom(roomId){
     const uid = auth.currentUser?.uid;
     if (!uid) return;
