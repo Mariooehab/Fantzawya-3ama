@@ -3847,11 +3847,6 @@ async function initStudyRooms(uid) {
         }
         snap.docs.sort((a, b) => (b.data().createdAt?.seconds || 0) - (a.data().createdAt?.seconds || 0)).forEach(item => {
             const data = item.data();
-            if (data.status === "completed" && (data.memberUids || []).includes(uid)) {
-                saveStudyRoomCompletion(item.id).catch(error => {
-                    console.error("Could not save Study Session completion:", error);
-                });
-            }
             const row = document.createElement("div");
             row.className = "study-room-row";
             row.dataset.studyStatus = data.status || "waiting";
@@ -4037,12 +4032,6 @@ async function openStudyRoom(roomId){
                 : "A participant left the Study Session.";
         }
         renderStudyRoom();
-        if (activeStudyRoomData.status === "completed" && uid &&
-            (activeStudyRoomData.memberUids || []).includes(uid)) {
-            saveStudyRoomCompletion(roomId).catch(error => {
-                console.error("Could not save Study Session completion:", error);
-            });
-        }
         if (previous && previous.status !== "completed" && activeStudyRoomData.status === "completed") {
             stopStudyRoomTicker();
             closeActiveStudyRoom();
@@ -4370,32 +4359,6 @@ function closeActiveStudyRoom(){
     const panel = document.getElementById("studyRoomLivePanel");
     if (panel) panel.hidden = true;
 }
-
-async function saveStudyRoomCompletion(roomId) {
-    const uid = auth.currentUser?.uid;
-    if (!uid) return;
-    const roomRef = doc(db, "studyRooms", roomId);
-    const completionRef = doc(db, "studyRoomCompletions", `${roomId}_${uid}`);
-    await runTransaction(db, async transaction => {
-        const [roomSnapshot, completionSnapshot] = await Promise.all([
-            transaction.get(roomRef),
-            transaction.get(completionRef)
-        ]);
-        if (!roomSnapshot.exists() || completionSnapshot.exists()) return;
-        const room = roomSnapshot.data();
-        if (room.status !== "completed" || !(room.memberUids || []).includes(uid)) return;
-        transaction.set(completionRef, {
-            roomId,
-            uid,
-            durationSeconds: room.finalSeconds,
-            mode: room.mode,
-            startedAt: room.startedAt,
-            endedAt: room.endedAt,
-            completedAt: room.endedAt
-        });
-    });
-}
-
 
 async function leaveStudyRoomTransaction(roomId) {
     const uid = auth.currentUser?.uid;
