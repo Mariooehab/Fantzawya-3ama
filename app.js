@@ -1,4 +1,9 @@
 import { auth, db } from "./firebase.js";
+import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-functions.js";
+const functions = getFunctions(undefined, "us-central1");
+const manageStudyRoomCall = httpsCallable(functions, "manageStudyRoom");
+const createLeagueCall = httpsCallable(functions, "createLeague");
+const joinLeagueCall = httpsCallable(functions, "joinLeague");
 import {
     calculateStudyStatistics,
     formatStudyDate,
@@ -76,6 +81,7 @@ function showPage(pageName) {
     if (history.replaceState) history.replaceState(null, "", `#${selected}`);
     window.scrollTo({ top: 0, behavior: "smooth" });
     if (selected === "prayers") updatePrayerPage();
+    if (selected === "leaderboard" && auth.currentUser) loadWeeklyLeaderboard(auth.currentUser.uid);
 }
 document.querySelectorAll(".nav-link[data-page], .mobile-nav-link[data-page]").forEach(link => {
     link.addEventListener("click", event => {
@@ -4805,7 +4811,7 @@ async function leaveStudyRoom(roomId = activeStudyRoomId, button = document.getE
     const originalText = button?.textContent || "LEAVE SESSION";
     if (button) { button.disabled = true; button.textContent = "LEAVING..."; }
     try {
-        const response = await leaveStudyRoomTransaction(roomId);
+        const response = (await manageStudyRoomCall({ action: "leave", roomId })).data;
         if (activeStudyRoomId === roomId) closeActiveStudyRoom();
         showPage("challenges");
         showAppPopup(response.status === "completed"
@@ -5064,8 +5070,6 @@ function formatChallengeTime(seconds) {
 }
 
 async function loadCommunityFeatures(uid) {
-    await runDashboardFeature("weekly leaderboard", () => loadWeeklyLeaderboard(uid));
-    await runDashboardFeature("leaderboard updates", async () => initStudyLeaderboardUpdates(uid));
     await Promise.all([
         runDashboardFeature("study rooms", () => initStudyRooms(uid)),
         runDashboardFeature("leagues", () => loadMyLeagues()),
@@ -5153,9 +5157,15 @@ async function joinChallenge(uid, challenge) {
     }
 }
 
-async function loadWeeklyLeaderboard(currentUid) {
+let weeklyLeaderboardCache = { uid: null, expiresAt: 0, promise: null };
+async function loadWeeklyLeaderboard(currentUid, force = false) {
     if (auth.currentUser?.uid !== currentUid) return;
     const list = document.getElementById("leaderboardList");
+    if (!list) return;
+    if (!force && weeklyLeaderboardCache.uid === currentUid && weeklyLeaderboardCache.expiresAt > Date.now()) return;
+    if (!force && weeklyLeaderboardCache.uid === currentUid && weeklyLeaderboardCache.promise) return weeklyLeaderboardCache.promise;
+    weeklyLeaderboardCache.uid = currentUid;
+    weeklyLeaderboardCache.promise = (async () => {
     try {
         const [sessionsSnapshot, roomSessionsSnapshot, profilesSnapshot] = await Promise.all([
             runFirestoreOperation("read studySessions for the global leaderboard", () => getDocs(collection(db, "studySessions"))),
@@ -5210,41 +5220,19 @@ async function loadWeeklyLeaderboard(currentUid) {
             row.append(left, time);
             list.append(row);
         });
+        weeklyLeaderboardCache.expiresAt = Date.now() + 300000;
     } catch (error) {
         console.error("Could not load leaderboard:", error);
         list.textContent = `Could not load leaderboard (${error.code || "error"}).`;
+    } finally {
+        weeklyLeaderboardCache.promise = null;
     }
+    })();
+    return weeklyLeaderboardCache.promise;
 }
 
-let studyLeaderboardUnsubscribers = [];
-let studyLeaderboardUid = null;
-let studyLeaderboardRefreshTimer = null;
-
-function stopStudyLeaderboardUpdates() {
-    studyLeaderboardUnsubscribers.forEach(unsubscribe => unsubscribe());
-    studyLeaderboardUnsubscribers = [];
-    studyLeaderboardUid = null;
-    if (studyLeaderboardRefreshTimer) clearTimeout(studyLeaderboardRefreshTimer);
-    studyLeaderboardRefreshTimer = null;
-}
-
-function initStudyLeaderboardUpdates(uid) {
-    if (auth.currentUser?.uid !== uid) return;
-    if (studyLeaderboardUid === uid && studyLeaderboardUnsubscribers.length) return;
-    stopStudyLeaderboardUpdates();
-    studyLeaderboardUid = uid;
-    const refresh = () => {
-        if (studyLeaderboardRefreshTimer) clearTimeout(studyLeaderboardRefreshTimer);
-        studyLeaderboardRefreshTimer = setTimeout(() => {
-            if (auth.currentUser?.uid === uid) loadWeeklyLeaderboard(uid);
-        }, 150);
-    };
-    studyLeaderboardUnsubscribers = [
-        onSnapshot(collection(db, "studySessions"), refresh, error => console.error("Leaderboard timer updates failed:", error)),
-        onSnapshot(collection(db, "studyRoomCompletions"), refresh, error => console.error("Leaderboard Study Session updates failed:", error))
-    ];
-}
-
+// Global leaderboard listeners removed: load on demand and cache for five minutes.
+function stopStudyLeaderboardUpdates() { weeklyLeaderboardCache = { uid: null, expiresAt: 0, promise: null }; }
 
 /* STUDY LEAGUES + SHARED TASKS + PERSONAL TODO */
 let activeLeagueId = null;
@@ -5285,19 +5273,18 @@ async function createLeague() {
     const user = auth.currentUser;
     const name = document.getElementById("leagueNameInput").value.trim();
     const status = document.getElementById("leagueCreateStatus");
-    if (!user || name.length < 3) { status.textContent = "Enter a league name with at least 3 characters."; return; }
+    if (!user || name.length < 3 || name.length > 32) { status.textContent = "Enter a league name between 3 and 32 characters."; return; }
     const btn = document.getElementById("createLeagueBtn"); btn.disabled = true; btn.textContent = "CREATING...";
     try {
-        const code = makeInviteCode();
-        const ref = doc(collection(db, "leagues"));
-        const league = { name, ownerUid: user.uid, inviteCode: code, memberUids: [user.uid], createdAt: serverTimestamp() };
-        await setDoc(ref, league);
-        status.textContent = `League created! Invite code: ${code}`;
+        const result = (await createLeagueCall({ name })).data;
+        status.textContent = `League created! Invite code: ${result.inviteCode}`;
         document.getElementById("leagueNameInput").value = "";
         await loadMyLeagues();
-        await openLeague(ref.id, { ...league, createdAt: new Date() });
-    } catch (error) { console.error(error); status.textContent = `Could not create league (${error.code || "error"}): ${error.message || "Unknown error"}. Firebase project: fantzawya-3ama. Check Firestore Rules in this exact project.`; }
-    finally { btn.disabled = false; btn.textContent = "CREATE LEAGUE"; }
+        await openLeague(result.leagueId, result);
+    } catch (error) {
+        console.error("Could not create league:", error);
+        status.textContent = `Could not create league (${error.code || "error"}): ${error.message || "Unknown error"}`;
+    } finally { btn.disabled = false; btn.textContent = "CREATE LEAGUE"; }
 }
 
 async function joinLeague() {
@@ -5307,19 +5294,15 @@ async function joinLeague() {
     if (!user || !code) { status.textContent = "Enter an invite code."; return; }
     const btn = document.getElementById("joinLeagueBtn"); btn.disabled = true; btn.textContent = "JOINING...";
     try {
-        const matches = await runFirestoreOperation("query leagues by inviteCode",
-            () => getDocs(query(collection(db, "leagues"), where("inviteCode", "==", code))));
-        if (matches.empty) throw new Error("Invite code not found. Check the code and try again.");
-        const leagueDoc = matches.docs[0]; const league = leagueDoc.data();
-        if (league.memberUids.includes(user.uid)) throw new Error("You are already a member of this league.");
-        await runFirestoreOperation("add the signed-in UID to leagues/{leagueId}.memberUids",
-            () => updateDoc(doc(db, "leagues", leagueDoc.id), { memberUids: [...league.memberUids, user.uid] }));
-        status.textContent = `Joined ${league.name}!`;
+        const result = (await joinLeagueCall({ inviteCode: code })).data;
+        status.textContent = `Joined ${result.name}!`;
         document.getElementById("leagueCodeInput").value = "";
         await loadMyLeagues();
-        await openLeague(leagueDoc.id, { ...league, memberUids: [...league.memberUids, user.uid] });
-    } catch (error) { console.error(error); status.textContent = `Could not join: ${error.code || error.message}`; }
-    finally { btn.disabled = false; btn.textContent = "JOIN LEAGUE"; }
+        await openLeague(result.leagueId, result);
+    } catch (error) {
+        console.error("Could not join league:", error);
+        status.textContent = `Could not join: ${error.message || error.code || "Unknown error"}`;
+    } finally { btn.disabled = false; btn.textContent = "JOIN LEAGUE"; }
 }
 
 async function openLeague(leagueId, league) {
