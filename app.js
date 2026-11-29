@@ -4404,124 +4404,51 @@ function tickStudyRoom(){
     if (room.mode !== "stopwatch" && value <= 0 && room.ownerUid === auth.currentUser?.uid) endStudyRoom(true);
 }
 const startStudyHostBtn=document.getElementById("studyHostStartBtn");
-if(startStudyHostBtn)startStudyHostBtn.addEventListener("click",async()=>{
+if (startStudyHostBtn) startStudyHostBtn.addEventListener("click", async () => {
     const roomId = activeStudyRoomId;
     if (!activeStudyRoomData || activeStudyRoomData.ownerUid !== auth.currentUser?.uid ||
         activeStudyRoomData.status !== "waiting" || studyRoomActionPending) return;
     studyRoomActionPending = true;
-    renderStudyRoom();
+    startStudyHostBtn.disabled = true;
     startStudyHostBtn.textContent = "STARTING...";
     try {
-        await runTransaction(db, async transaction => {
-            const roomRef = doc(db, "studyRooms", roomId);
-            const snapshot = await transaction.get(roomRef);
-            if (!snapshot.exists()) throw new Error("This Study Session no longer exists.");
-            const room = snapshot.data();
-            if (room.ownerUid !== auth.currentUser?.uid || room.status !== "waiting") {
-                throw new Error("Only the host can start a waiting Study Session.");
-            }
-            transaction.update(roomRef, { status: "active", startedAt: serverTimestamp() });
-        });
+        await manageStudyRoomCall({ action: "start", roomId });
     } catch (error) {
         console.error("Could not start Study Session:", error);
         showAppPopup(studyRoomActionError(error, "start"), { error: true });
     } finally {
         studyRoomActionPending = false;
-        if (activeStudyRoomId === roomId && activeStudyRoomData) renderStudyRoom();
+        if (activeStudyRoomData) renderStudyRoom();
     }
 });
 const stopStudyHostBtn=document.getElementById("studyHostStopBtn");
 if(stopStudyHostBtn)stopStudyHostBtn.addEventListener("click",()=>endStudyRoom(false));
-async function endStudyRoom(auto){
+async function endStudyRoom(auto) {
     const room = activeStudyRoomData;
     if (!room || room.ownerUid !== auth.currentUser?.uid ||
-        !["active", "ending"].includes(room.status) || endingStudyRoom || studyRoomActionPending) return;
-    endingStudyRoom = true;
-    stopStudyRoomTicker();
-    const stopButton = document.getElementById("studyHostStopBtn");
-    if (stopButton) {
-        stopButton.disabled = true;
-        stopButton.textContent = room.status === "ending" ? "RETRYING..." : "ENDING...";
-    }
-    if (room.status === "active" && !auto &&
-        !await appConfirm("End this Study Session for everyone? Final study time and participant statistics will be saved.")) {
-        endingStudyRoom = false;
-        if (activeStudyRoomData) renderStudyRoom();
-        return;
-    }
-
+        room.status !== "active" || endingStudyRoom || studyRoomActionPending) return;
+    if (!auto && !await appConfirm("End this Study Session for everyone? Final study time and participant statistics will be saved.")) return;
     const roomId = room.id;
+    endingStudyRoom = true;
     studyRoomActionPending = true;
-    if (room.status === "active") {
-        activeStudyRoomData = { ...room, status: "ending", endRequestedAt: new Date(), autoEnded: auto };
-        renderStudyRoom();
-    }
-    document.getElementById("studyLiveSubtext").textContent = "Saving final session time…";
+    const stopButton = document.getElementById("studyHostStopBtn");
+    if (stopButton) { stopButton.disabled = true; stopButton.textContent = "ENDING..."; }
     try {
-        await runTransaction(db, async transaction => {
-            const roomRef = doc(db, "studyRooms", roomId);
-            const snapshot = await transaction.get(roomRef);
-            if (!snapshot.exists()) throw new Error("This Study Session no longer exists.");
-            const latest = snapshot.data();
-            if (latest.status === "ending" || latest.status === "completed") return;
-            if (latest.ownerUid !== auth.currentUser?.uid || latest.status !== "active") {
-                throw new Error("Only the host can end an active Study Session.");
-            }
-            transaction.update(roomRef, {
-                status: "ending",
-                endRequestedAt: serverTimestamp(),
-                autoEnded: auto
-            });
-        });
-        const finalized = await runTransaction(db, async transaction => {
-            const roomRef = doc(db, "studyRooms", roomId);
-            const snapshot = await transaction.get(roomRef);
-            if (!snapshot.exists()) throw new Error("This Study Session no longer exists.");
-            const latest = snapshot.data();
-            if (latest.status === "completed") return latest;
-            if (latest.ownerUid !== auth.currentUser?.uid || latest.status !== "ending" || !latest.endRequestedAt) {
-                throw new Error("The Study Session is not ready to be finalized.");
-            }
-            const finalSeconds = studyRoomElapsedSeconds(latest, latest.endRequestedAt);
-            transaction.update(roomRef, {
-                status: "completed",
-                endedAt: latest.endRequestedAt,
-                finalSeconds,
-                autoEnded: latest.autoEnded === true
-            });
-            return { ...latest, status: "completed", endedAt: latest.endRequestedAt, finalSeconds, autoEnded: latest.autoEnded === true };
-        });
-        if (activeStudyRoomId === roomId && activeStudyRoomData?.status !== "completed") {
-            activeStudyRoomData = { ...activeStudyRoomData, ...finalized };
-            if ((activeStudyRoomData.memberUids || []).includes(auth.currentUser?.uid)) {
-                saveStudyRoomCompletion(roomId).catch(error => {
-                    console.error("Could not save Study Session completion:", error);
-                });
-            }
-            renderStudyRoom();
+        await manageStudyRoomCall({ action: "end", roomId, autoEnded: auto === true });
+        if (activeStudyRoomId === roomId) {
             closeActiveStudyRoom();
             showPage("challenges");
-            showAppPopup("Study Session ended. Final study time and participant statistics have been saved.");
+            showAppPopup("Study Session ended. Final study time and participant statistics are being saved.");
         }
     } catch (error) {
         console.error("Could not end Study Session:", error);
-        if (activeStudyRoomId === roomId && activeStudyRoomData) {
-            renderStudyRoom();
-            showAppPopup(
-                activeStudyRoomData.status === "ending"
-                    ? `The timer is stopped, but saving the final session time did not finish: ${studyRoomActionError(error, "end")} Use RETRY SAVE when the connection is available.`
-                    : studyRoomActionError(error, "end"),
-                { error: true }
-            );
-        }
+        showAppPopup(studyRoomActionError(error, "end"), { error: true });
     } finally {
         studyRoomActionPending = false;
         endingStudyRoom = false;
-        if (activeStudyRoomId === roomId && activeStudyRoomData) renderStudyRoom();
+        if (activeStudyRoomData) renderStudyRoom();
     }
 }
-
-
 function closeActiveStudyRoom(){
     if (studyRoomChatUnsubscribe) studyRoomChatUnsubscribe();
     studyRoomChatUnsubscribe = null;
@@ -4839,7 +4766,7 @@ async function kickStudyRoomParticipant(targetUid, participantName, button) {
     if (button) { button.disabled = true; button.textContent = "REMOVING..."; }
     renderStudyRoom();
     try {
-        await kickStudyRoomParticipantTransaction(roomId, targetUid);
+        await manageStudyRoomCall({ action: "kick", roomId, targetUid });
         activeStudyRoomNotice = `${participantName} was removed by the host.`;
         if (activeStudyRoomData && activeStudyRoomId === roomId) renderStudyRoom();
     } catch (error) {
