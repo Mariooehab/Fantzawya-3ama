@@ -786,7 +786,8 @@ service cloud.firestore {
         && request.resource.data.name.size() >= 1
         && request.resource.data.name.size() <= 48
         && request.resource.data.ownerUid == request.auth.uid
-        && request.resource.data.createdByUid == request.auth.uid
+        // createdByUid is optional for compatibility with already-installed clients.
+        && request.resource.data.get('createdByUid', request.auth.uid) == request.auth.uid
         && request.resource.data.ownerUsername is string
         && request.resource.data.ownerUsername.size() <= 20
         && request.resource.data.memberUids == [request.auth.uid]
