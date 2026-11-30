@@ -228,7 +228,7 @@ async function checkMinimumAppVersion() {
 
     const retryButton = document.getElementById("appVersionRetry");
     if (retryButton) { retryButton.disabled = true; retryButton.textContent = "CHECKING..."; }
-    showVersionGate({ title: "Checking for updates", message: "Please wait while we verify your app version." });
+    // Keep this check invisible unless the server confirms an update is required.
     try {
         const snapshot = await getDoc(doc(db, "appUpdates", "latest"));
         if (snapshot.exists()) {
@@ -251,13 +251,12 @@ async function checkMinimumAppVersion() {
         if (gate) gate.hidden = true;
         return true;
     } catch (error) {
-        console.error("Mandatory app-version check failed:", error);
-        appVersionGatePassed = false;
-        showVersionGate({
-            title: "Couldn't verify app version",
-            message: "Connect to the internet and try again. You can't use Fantzawya until the version check succeeds."
-        });
-        return false;
+        // A temporary check failure should not block startup or show a dialog.
+        console.warn("Background app-version check failed:", error);
+        appVersionGatePassed = true;
+        const gate = document.getElementById("appVersionGate");
+        if (gate) gate.hidden = true;
+        return true;
     } finally {
         if (retryButton) { retryButton.disabled = false; retryButton.textContent = "CHECK AGAIN"; }
     }
@@ -266,11 +265,17 @@ async function checkMinimumAppVersion() {
 function ensureAppVersionGate() {
     // Never block the browser website with the Android minimum-build gate.
     if (!window.Capacitor?.isNativePlatform?.()) return Promise.resolve(true);
-    if (appVersionGatePassed) return Promise.resolve(true);
-    if (!appVersionGatePromise) {
-        appVersionGatePromise = checkMinimumAppVersion().finally(() => { appVersionGatePromise = null; });
-    }
-    return appVersionGatePromise;
+    if (appVersionGatePassed || appVersionGatePromise) return Promise.resolve(true);
+
+    // Run once in the background; only a confirmed outdated build opens the gate.
+    appVersionGatePromise = checkMinimumAppVersion()
+        .catch(error => {
+            console.warn("Background app-version check failed:", error);
+            appVersionGatePassed = true;
+            return true;
+        })
+        .finally(() => { appVersionGatePromise = null; });
+    return Promise.resolve(true);
 }
 
 document.getElementById("appVersionRetry")?.addEventListener("click", async () => {
@@ -6034,7 +6039,7 @@ function stopAuthenticatedSubscriptions() {
 
 onAuthStateChanged(auth, async user => {
     if (authFlowInProgress) return;
-    if (!(await ensureAppVersionGate())) return;
+    ensureAppVersionGate();
     const nextUid = user?.uid || null;
     if (activeAuthUid !== nextUid) {
         stopAuthenticatedSubscriptions();
