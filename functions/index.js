@@ -106,8 +106,8 @@ exports.manageStudyRoom = onCall({ region: 'us-central1' }, async (request) => {
           invite.recipientUid !== uid || invite.senderUid !== room.ownerUid || invite.status !== 'pending') {
         throw new HttpsError('permission-denied', 'This invitation is no longer available.');
       }
-      if (room.status !== 'waiting') {
-        throw new HttpsError('failed-precondition', 'You can only join before the host starts the session.');
+      if (room.status !== 'waiting' && room.status !== 'active') {
+        throw new HttpsError('failed-precondition', 'This Study Session is no longer accepting participants.');
       }
       if (kickedUids.includes(uid)) {
         throw new HttpsError('permission-denied', 'The host removed you from this session.');
@@ -123,7 +123,7 @@ exports.manageStudyRoom = onCall({ region: 'us-central1' }, async (request) => {
         : [];
       transaction.update(roomRef, { memberUids: [...members, uid], readyUids });
       transaction.update(inviteRef, { status: 'accepted', respondedAt: now });
-      return { status: 'waiting' };
+      return { status: room.status };
     }
 
     if (action === 'start') {
