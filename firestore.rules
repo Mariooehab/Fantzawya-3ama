@@ -1,5 +1,13 @@
 
 rules_version = '2';
+
+// READ-COST NOTE:
+// Firestore Security Rules are authorization checks, not query filters, and
+// cannot reduce the number of documents billed by a permitted getDocs() query.
+// The client leaderboard no longer attaches collection-wide realtime listeners.
+// Keep the signed-in read permissions below because the global leaderboard
+// still needs to read these records; narrowing them without a server-side
+// aggregate would break leaderboard access rather than optimize billing.
 service cloud.firestore {
   match /databases/{database}/documents {
 
