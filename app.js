@@ -635,17 +635,7 @@ async function loadDashboard(user, fallbackUsername = "") {
     document.getElementById("profileEmail").textContent = email;
     document.getElementById("profileReligionValue").textContent = profile.religion === "muslim" ? "Muslim" : "Christian";
     document.getElementById("editReligion").value = profile.religion;
-    ["sidebarUsername", "topbarUsername", "profileUsername"].forEach(id => {
-        const el = document.getElementById(id);
-        if (!el) return;
-        el.querySelectorAll(".owner-tag").forEach(tag => tag.remove());
-        if (isOwnerAccount(user)) appendOwnerTag(el);
-    });
-    const profileBadge = document.querySelector(".profile-badge");
-    if (profileBadge) {
-        profileBadge.textContent = isOwnerAccount(user) ? "👑 WEBSITE OWNER & MAKER" : "COMMUNITY MEMBER";
-        profileBadge.classList.toggle("owner-profile-badge", isOwnerAccount(user));
-    }
+    fantzawyaApplyProfileRole(user);
     ["sidebarAvatar", "topbarAvatar", "profileAvatar"].forEach(id => {
         const avatar = document.getElementById(id);
         if (avatar) avatar.classList.toggle("owner-avatar", isOwnerAccount(user));
@@ -6089,8 +6079,31 @@ let fantzawyaAdminPanelLoading = false;
 let fantzawyaStudyPenaltyUnsubscribe = null;
 let fantzawyaStudyPenaltyWatchedUid = null;
 
+function fantzawyaApplyProfileRole(user = auth.currentUser) {
+    const role = isOwnerAccount(user) ? "owner" : fantzawyaAdminRole;
+    const isOwner = role === "owner";
+    const isAdmin = role === "admin";
+    const label = isOwner ? "👑 WEBSITE OWNER & MAKER" : isAdmin ? "🛡️ ADMIN" : "COMMUNITY MEMBER";
+
+    ["sidebarUsername", "topbarUsername", "profileUsername"].forEach(id => {
+        const element = document.getElementById(id);
+        if (!element) return;
+        element.querySelectorAll(".owner-tag").forEach(tag => tag.remove());
+        if (isOwner) appendOwnerTag(element);
+        else if (isAdmin) appendOwnerTag(element, "🛡️ ADMIN", "admin-tag");
+    });
+
+    const profileBadge = document.querySelector(".profile-badge");
+    if (profileBadge) {
+        profileBadge.textContent = label;
+        profileBadge.classList.toggle("owner-profile-badge", isOwner);
+        profileBadge.classList.toggle("admin-profile-badge", isAdmin);
+    }
+}
+
 function fantzawyaSetAdminRole(role) {
     fantzawyaAdminRole = ["owner", "admin"].includes(role) ? role : "none";
+    fantzawyaApplyProfileRole();
     const allowed = ["owner", "admin"].includes(fantzawyaAdminRole);
     [document.getElementById("adminPanelButton"), document.getElementById("mobileAdminPanelButton")]
         .filter(Boolean)
