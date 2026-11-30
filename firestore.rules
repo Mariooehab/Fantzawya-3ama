@@ -1,5 +1,13 @@
 
 rules_version = '2';
+
+// READ-COST NOTE:
+// Firestore Security Rules are authorization checks, not query filters, and
+// cannot reduce the number of documents billed by a permitted getDocs() query.
+// The client leaderboard no longer attaches collection-wide realtime listeners.
+// Keep the signed-in read permissions below because the global leaderboard
+// still needs to read these records; narrowing them without a server-side
+// aggregate would break leaderboard access rather than optimize billing.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -411,6 +419,13 @@ service cloud.firestore {
         && request.resource.data.studyTimePenaltySeconds is int
         && request.resource.data.studyTimePenaltySeconds >= 0
         && request.resource.data.studyTimePenaltyUpdatedAt == request.time;
+
+      allow update: if isFantzawyaOwner()
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['studyTimeCreditSeconds', 'studyTimeCreditUpdatedAt'])
+        && request.resource.data.studyTimeCreditSeconds is int
+        && request.resource.data.studyTimeCreditSeconds >= 0
+        && request.resource.data.studyTimeCreditUpdatedAt == request.time;
 
       allow delete: if false;
     }
@@ -1446,11 +1461,12 @@ service cloud.firestore {
 
       allow create: if isFantzawyaAdmin()
         && request.resource.data.keys().hasOnly([
-          'uid', 'durationSeconds', 'reason', 'issuedBy', 'issuerRole', 'createdAt'
+          'uid', 'durationSeconds', 'adjustmentType', 'reason', 'issuedBy', 'issuerRole', 'createdAt'
         ])
         && request.resource.data.keys().hasAll([
           'uid', 'durationSeconds', 'reason', 'issuedBy', 'issuerRole', 'createdAt'
         ])
+        && (!('adjustmentType' in request.resource.data) || request.resource.data.adjustmentType == 'deduction')
         && request.resource.data.uid is string
         && request.resource.data.durationSeconds is int
         && request.resource.data.durationSeconds > 0
@@ -1465,8 +1481,31 @@ service cloud.firestore {
           || (!isFantzawyaOwner() && request.resource.data.issuerRole == 'admin')
         );
 
+      allow create: if isFantzawyaOwner()
+        && request.resource.data.keys().hasOnly([
+          'uid', 'durationSeconds', 'adjustmentType', 'reason', 'issuedBy', 'issuerRole', 'createdAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'uid', 'durationSeconds', 'adjustmentType', 'reason', 'issuedBy', 'issuerRole', 'createdAt'
+        ])
+        && request.resource.data.adjustmentType == 'credit'
+        && request.resource.data.uid is string
+        && request.resource.data.durationSeconds is int
+        && request.resource.data.durationSeconds > 0
+        && request.resource.data.durationSeconds <= 31536000
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() > 0
+        && request.resource.data.reason.size() <= 300
+        && request.resource.data.issuedBy == request.auth.uid
+        && request.resource.data.issuerRole == 'owner'
+        && request.resource.data.createdAt == request.time;
+
       allow update: if false;
-      allow delete: if isFantzawyaAdmin();
+      allow delete: if (
+        isFantzawyaAdmin() && resource.data.get('adjustmentType', 'deduction') == 'deduction'
+      ) || (
+        isFantzawyaOwner() && resource.data.get('adjustmentType', 'deduction') == 'credit'
+      );
     }
   }
 }

@@ -43,6 +43,7 @@ import {
     deleteDoc,
     addDoc,
     orderBy,
+    limit,
     onSnapshot,
     runTransaction,
     Timestamp
@@ -2471,7 +2472,9 @@ async function refreshFriendStudyStats(person, token) {
     if (token !== friendStudyStatsToken) return;
     const records = normalizeStudyRecords(sessionsSnapshot.docs, roomSessionsSnapshot.docs, person.uid);
     const stats = calculateStudyStatistics(records, person.studyTimeZone || "UTC");
-    stats.totalSeconds = Math.max(0, stats.totalSeconds - Math.max(0, Math.floor(Number(person.studyTimePenaltySeconds) || 0)));
+    const penaltySeconds = Math.max(0, Math.floor(Number(person.studyTimePenaltySeconds) || 0));
+    const creditSeconds = Math.max(0, Math.floor(Number(person.studyTimeCreditSeconds) || 0));
+    stats.totalSeconds = Math.max(0, stats.totalSeconds - penaltySeconds + creditSeconds);
     renderFriendStudyStats(stats, person.studyTimeZone || "UTC");
 }
 
@@ -3703,18 +3706,20 @@ function renderStudySessionHistory(container, records, timeZone, penalties = [])
     }
 
     historyItems.forEach(item => {
+        const adjustmentType = item.data?.adjustmentType === "credit" ? "credit" : "deduction";
         const row = document.createElement("div");
-        row.className = "study-history-row" + (item.type === "penalty" ? " is-penalty" : "");
+        row.className = "study-history-row" + (item.type === "penalty" ? (adjustmentType === "credit" ? " is-credit" : " is-penalty") : "");
 
         const date = document.createElement("span");
         const duration = document.createElement("strong");
 
         if (item.type === "penalty") {
-            const reason = String(item.data.reason || "Admin study-time deduction").trim();
-            date.textContent = `${formatStudyDate(item.timestamp, timeZone)} · PENALTY — ${reason}`;
-            duration.textContent = `−${formatStudyDuration(Math.max(0, Math.floor(Number(item.data.durationSeconds) || 0)))}`;
-            duration.setAttribute("aria-label", "Study time deducted");
-            row.title = `Study time deduction: ${reason}`;
+            const reason = String(item.data.reason || "Admin study-time adjustment").trim();
+            const isCredit = adjustmentType === "credit";
+            date.textContent = formatStudyDate(item.timestamp, timeZone) + (isCredit ? " · TIME ADDED — " : " · PENALTY — ") + reason;
+            duration.textContent = (isCredit ? "+" : "−") + formatStudyDuration(Math.max(0, Math.floor(Number(item.data.durationSeconds) || 0)));
+            duration.setAttribute("aria-label", isCredit ? "Study time added" : "Study time deducted");
+            row.title = (isCredit ? "Study time added: " : "Study time deduction: ") + reason;
         } else {
             date.textContent = formatStudyDate(item.record.endedAtMillis, timeZone);
             duration.textContent = formatStudyDuration(item.record.durationSeconds);
@@ -3728,20 +3733,21 @@ function renderStudySessionHistory(container, records, timeZone, penalties = [])
 async function loadStudyStats(uid) {
     if (auth.currentUser?.uid !== uid) return null;
     try {
-        const [records, penaltiesSnapshot] = await Promise.all([
+        const [records, adjustmentsSnapshot] = await Promise.all([
             fetchStudyRecords(uid),
-            runFirestoreOperation("query studyPenalties for the signed-in user's study statistics", () =>
-                getDocs(query(collection(db, "studyPenalties"), where("uid", "==", uid))))
+            runFirestoreOperation("load recent study-time adjustments", () =>
+                getDocs(query(collection(db, "studyPenalties"), where("uid", "==", uid), limit(25))))
         ]);
         if (auth.currentUser?.uid !== uid) return null;
         const timeZone = currentProfile?.studyTimeZone || getLocalStudyTimeZone();
         ensureStudyStatsDayRefresh(uid, timeZone);
         const stats = calculateStudyStatistics(records, timeZone);
-        const penaltySeconds = penaltiesSnapshot.docs.reduce((sum, item) =>
-            sum + Math.max(0, Math.floor(Number(item.data().durationSeconds) || 0)), 0);
+        const penaltySeconds = Math.max(0, Math.floor(Number(currentProfile?.studyTimePenaltySeconds) || 0));
+        const creditSeconds = Math.max(0, Math.floor(Number(currentProfile?.studyTimeCreditSeconds) || 0));
         stats.rawTotalSeconds = stats.totalSeconds;
         stats.penaltySeconds = penaltySeconds;
-        stats.totalSeconds = Math.max(0, stats.totalSeconds - penaltySeconds);
+        stats.creditSeconds = creditSeconds;
+        stats.totalSeconds = Math.max(0, stats.totalSeconds - penaltySeconds + creditSeconds);
         const statsError = document.getElementById("studyStatsError");
         if (statsError) {
             statsError.hidden = true;
@@ -3775,7 +3781,7 @@ async function loadStudyStats(uid) {
             document.getElementById("profileStudyHistory"),
             stats.records,
             timeZone,
-            penaltiesSnapshot.docs.map(item => ({ id: item.id, data: item.data() }))
+            adjustmentsSnapshot.docs.map(item => ({ id: item.id, data: item.data() }))
         );
         return stats;
     } catch (error) {
@@ -5444,7 +5450,9 @@ async function loadWeeklyLeaderboard(currentUid) {
         const ranked = [...recordsByUser.entries()].map(([uid, userRecords]) => {
             const profile = profiles.get(uid) || {};
             const stats = calculateStudyStatistics(userRecords, profile.studyTimeZone || "UTC");
-            stats.totalSeconds = Math.max(0, stats.totalSeconds - Math.max(0, Math.floor(Number(profile.studyTimePenaltySeconds) || 0)));
+            const penaltySeconds = Math.max(0, Math.floor(Number(profile.studyTimePenaltySeconds) || 0));
+            const creditSeconds = Math.max(0, Math.floor(Number(profile.studyTimeCreditSeconds) || 0));
+            stats.totalSeconds = Math.max(0, stats.totalSeconds - penaltySeconds + creditSeconds);
             return {
                 uid,
                 username: profile.username || sessionNames.get(uid) || (uid === currentUid ? currentProfile?.username : "Community Member") || "Community Member",
@@ -5495,21 +5503,13 @@ function stopStudyLeaderboardUpdates() {
     studyLeaderboardRefreshTimer = null;
 }
 
+// The global leaderboard is loaded on sign-in and after the current user's
+// own session finishes. Do not subscribe to entire activity collections here:
+// every document change would fan out a full leaderboard reload to every client.
 function initStudyLeaderboardUpdates(uid) {
     if (auth.currentUser?.uid !== uid) return;
-    if (studyLeaderboardUid === uid && studyLeaderboardUnsubscribers.length) return;
     stopStudyLeaderboardUpdates();
     studyLeaderboardUid = uid;
-    const refresh = () => {
-        if (studyLeaderboardRefreshTimer) clearTimeout(studyLeaderboardRefreshTimer);
-        studyLeaderboardRefreshTimer = setTimeout(() => {
-            if (auth.currentUser?.uid === uid) loadWeeklyLeaderboard(uid);
-        }, 150);
-    };
-    studyLeaderboardUnsubscribers = [
-        onSnapshot(collection(db, "studySessions"), refresh, error => console.error("Leaderboard timer updates failed:", error)),
-        onSnapshot(collection(db, "studyRoomCompletions"), refresh, error => console.error("Leaderboard Study Session updates failed:", error))
-    ];
 }
 
 
@@ -5926,19 +5926,29 @@ async function loadLeagueRanking() {
     try {
         const members = new Map((activeLeagueData.memberUids || []).map(uid => [uid, { uid, username: "Member" }]));
         const memberUids = [...members.keys()];
+        // Restrict both activity reads to this league's members. Reading the
+        // entire studySessions collection here caused unnecessary reads that
+        // grew with every user's activity across the app.
+        const timerSessionQueries = [];
         const roomSessionQueries = [];
         for (let i = 0; i < memberUids.length; i += 30) {
+            const uidChunk = memberUids.slice(i, i + 30);
+            timerSessionQueries.push(getDocs(query(
+                collection(db, "studySessions"),
+                where("uid", "in", uidChunk)
+            )));
             roomSessionQueries.push(getDocs(query(
                 collection(db, "studyRoomCompletions"),
-                where("uid", "in", memberUids.slice(i, i + 30))
+                where("uid", "in", uidChunk)
             )));
         }
-        const [sessionSnap, roomSessionSnaps] = await Promise.all([
-            getDocs(collection(db, "studySessions")),
+        const [timerSessionSnaps, roomSessionSnaps] = await Promise.all([
+            Promise.all(timerSessionQueries),
             Promise.all(roomSessionQueries)
         ]);
+        const timerDocs = timerSessionSnaps.flatMap(snapshot => snapshot.docs);
         const roomDocs = roomSessionSnaps.flatMap(snapshot => snapshot.docs);
-        const records = normalizeStudyRecords(sessionSnap.docs, roomDocs);
+        const records = normalizeStudyRecords(timerDocs, roomDocs);
         const rankingStarts = activeLeagueData.memberRankingStarts || {};
         const recordsForLeague = activeLeagueData.rankingFromZero === true
             ? records.map(record => {
@@ -5953,7 +5963,7 @@ async function loadLeagueRanking() {
                 return countedSeconds > 0 ? { ...record, durationSeconds: Math.min(originalDuration, countedSeconds) } : null;
             }).filter(Boolean)
             : records;
-        sessionSnap.forEach(item => {
+        timerDocs.forEach(item => {
             const data = item.data();
             const member = members.get(data.uid);
             if (member && data.username) member.username = data.username;
@@ -5978,7 +5988,9 @@ async function loadLeagueRanking() {
         members.forEach(member => {
             const memberProfile = profileDataByUid.get(member.uid) || {};
             member.stats = calculateStudyStatistics(recordsByUser.get(member.uid) || [], memberProfile.studyTimeZone || "UTC");
-            member.stats.totalSeconds = Math.max(0, member.stats.totalSeconds - Math.max(0, Math.floor(Number(memberProfile.studyTimePenaltySeconds) || 0)));
+            const penaltySeconds = Math.max(0, Math.floor(Number(memberProfile.studyTimePenaltySeconds) || 0));
+            const creditSeconds = Math.max(0, Math.floor(Number(memberProfile.studyTimeCreditSeconds) || 0));
+            member.stats.totalSeconds = Math.max(0, member.stats.totalSeconds - penaltySeconds + creditSeconds);
         });
         const ranked = [...members.values()].sort((a,b) => b.stats.totalSeconds-a.stats.totalSeconds || a.username.localeCompare(b.username));
         list.replaceChildren();
@@ -6312,8 +6324,8 @@ async function fantzawyaOpenAdminPanel() {
     try {
         const [profilesSnapshot, penaltiesSnapshot, adminRolesSnapshot] = await Promise.all([
             getDocs(collection(db, "publicProfiles")),
-            getDocs(collection(db, "studyPenalties")),
-            getDocs(collection(db, "adminRoles"))
+            getDocs(query(collection(db, "studyPenalties"), orderBy("createdAt", "desc"), limit(30))),
+            getDocs(query(collection(db, "adminRoles"), where("active", "==", true)))
         ]);
         if (!["owner", "admin"].includes(fantzawyaAdminRole) || !auth.currentUser) {
             overlay.hidden = true;
@@ -6425,6 +6437,7 @@ async function fantzawyaOpenAdminPanel() {
                     transaction.set(penaltyRef, {
                         uid,
                         durationSeconds,
+                        adjustmentType: "deduction",
                         reason,
                         issuedBy: auth.currentUser.uid,
                         issuerRole: fantzawyaAdminRole,
@@ -6435,8 +6448,12 @@ async function fantzawyaOpenAdminPanel() {
                         studyTimePenaltyUpdatedAt: serverTimestamp()
                     }, { merge: true });
                 });
-                appAlert("Study time deduction added successfully.");
-                await fantzawyaOpenAdminPanelRefresh();
+                if (currentProfile && currentProfile.uid === uid) {
+                    currentProfile.studyTimePenaltySeconds = Math.max(0, Math.floor(Number(currentProfile.studyTimePenaltySeconds) || 0)) + durationSeconds;
+                    await loadStudyStats(uid);
+                }
+                penaltyStatus.textContent = "Study time deduction added successfully.";
+                reasonInput.value = "";
             } catch (error) {
                 console.error("Could not add study penalty:", error);
                 penaltyStatus.textContent = "Could not add deduction (" + (error.code || error.message || "error") + ").";
@@ -6454,6 +6471,40 @@ async function fantzawyaOpenAdminPanel() {
             penaltyStatus
         );
         content.append(penaltySection);
+
+        if (isOwnerAccount(auth.currentUser)) {
+            const creditSection = fantzawyaAdminElement("section", "fantz-admin-section");
+            creditSection.append(fantzawyaAdminElement("h3", "", "➕ Add Study Time"), fantzawyaAdminElement("p", "fantz-admin-description", "Owner-only bonus time. It increases effective study totals and leaderboard ranking."));
+            const creditUser = document.createElement("select");
+            profiles.slice().sort((a,b)=>(a.username||"").localeCompare(b.username||"")).forEach(p=>{const o=document.createElement("option");o.value=p.uid;o.textContent=p.username||p.uid;creditUser.append(o);});
+            const creditHours=document.createElement("input");creditHours.type="number";creditHours.min="0";creditHours.max="8760";creditHours.step="1";creditHours.value="0";
+            const creditMinutes=document.createElement("input");creditMinutes.type="number";creditMinutes.min="0";creditMinutes.max="59";creditMinutes.step="1";creditMinutes.value="30";
+            const creditReason=document.createElement("textarea");creditReason.maxLength=300;creditReason.rows=3;creditReason.placeholder="Why is this member receiving extra study time?";
+            const creditButton=fantzawyaAdminElement("button","fantz-admin-action is-credit","ADD STUDY TIME");creditButton.type="button";
+            const creditStatus=fantzawyaAdminElement("p","fantz-admin-status","");
+            creditButton.addEventListener("click",async()=>{
+                const uid=creditUser.value,h=Number(creditHours.value),m=Number(creditMinutes.value),reason=creditReason.value.trim(),durationSeconds=h*3600+m*60;
+                if(!uid){creditStatus.textContent="Choose a member first.";return;}
+                if(!Number.isInteger(h)||!Number.isInteger(m)||h<0||h>8760||m<0||m>59||durationSeconds<1){creditStatus.textContent="Enter a valid time to add.";return;}
+                if(!reason||reason.length>300){creditStatus.textContent="Enter a reason (maximum 300 characters).";return;}
+                if(!isOwnerAccount(auth.currentUser)){creditStatus.textContent="Only the Website Owner can add time.";return;}
+                creditButton.disabled=true;creditStatus.textContent="Adding study time...";
+                try{
+                    const adjustmentRef=doc(collection(db,"studyPenalties")),profileRef=doc(db,"publicProfiles",uid);
+                    await runTransaction(db,async tx=>{
+                        const snap=await tx.get(profileRef);if(!snap.exists())throw new Error("Member profile not found.");
+                        const current=Math.max(0,Math.floor(Number(snap.data().studyTimeCreditSeconds)||0));
+                        tx.set(adjustmentRef,{uid,durationSeconds,adjustmentType:"credit",reason,issuedBy:auth.currentUser.uid,issuerRole:"owner",createdAt:serverTimestamp()});
+                        tx.set(profileRef,{studyTimeCreditSeconds:current+durationSeconds,studyTimeCreditUpdatedAt:serverTimestamp()},{merge:true});
+                    });
+                    if(currentProfile&&auth.currentUser?.uid===uid){currentProfile.studyTimeCreditSeconds=Math.max(0,Math.floor(Number(currentProfile.studyTimeCreditSeconds)||0))+durationSeconds;await loadStudyStats(uid);}
+                    creditStatus.textContent="Study time added successfully.";creditReason.value="";creditHours.value="0";creditMinutes.value="30";
+                }catch(error){console.error("Could not add study-time credit:",error);creditStatus.textContent="Could not add time ("+(error.code||error.message||"error")+").";}
+                finally{creditButton.disabled=false;}
+            });
+            creditSection.append(fantzawyaAdminField("Select member",creditUser),fantzawyaAdminField("Hours",creditHours),fantzawyaAdminField("Minutes",creditMinutes),fantzawyaAdminField("Reason",creditReason),creditButton,creditStatus);
+            content.append(creditSection);
+        }
 
         if (fantzawyaAdminRole === "owner") {
             const roleSection = fantzawyaAdminElement("section", "fantz-admin-section");
@@ -6552,14 +6603,17 @@ async function fantzawyaOpenAdminPanel() {
             const profile = profileByUid.get(penalty.uid);
             const row = fantzawyaAdminElement("div", "fantz-admin-row");
             const details = fantzawyaAdminElement("div", "fantz-admin-row-details");
+            const adjustmentType = penalty.adjustmentType === "credit" ? "credit" : "deduction";
             details.append(
-                fantzawyaAdminElement("strong", "", (profile?.username || "Member") + " · -" + formatStudyDuration(penalty.durationSeconds)),
+                fantzawyaAdminElement("strong", "", (profile?.username || "Member") + " · " + (adjustmentType === "credit" ? "+" : "−") + formatStudyDuration(penalty.durationSeconds)),
                 fantzawyaAdminElement("small", "", penalty.reason || "No reason provided")
             );
             const removeButton = fantzawyaAdminElement("button", "fantz-admin-action is-danger", "REMOVE");
             removeButton.type = "button";
+            removeButton.hidden = adjustmentType === "credit" && !isOwnerAccount(auth.currentUser);
             removeButton.addEventListener("click", async () => {
-                if (!await appConfirm("Remove this deduction? The member's effective study time will be recalculated.")) return;
+                if (adjustmentType === "credit" && !isOwnerAccount(auth.currentUser)) return;
+                if (!await appConfirm("Remove this " + (adjustmentType === "credit" ? "time addition" : "deduction") + "? The member's effective study time will be recalculated.")) return;
                 removeButton.disabled = true;
                 try {
                     const penaltyRef = doc(db, "studyPenalties", penalty.id);
@@ -6572,16 +6626,24 @@ async function fantzawyaOpenAdminPanel() {
                         const profileRef = doc(db, "publicProfiles", targetUid);
                         const profileSnapshot = await transaction.get(profileRef);
                         if (!profileSnapshot.exists()) throw new Error("Member profile not found.");
-                        const currentPenaltySeconds = Math.max(0, Math.floor(Number(profileSnapshot.data().studyTimePenaltySeconds) || 0));
                         const durationSeconds = Math.max(0, Math.floor(Number(penaltyData.durationSeconds) || 0));
+                        const isCredit = penaltyData.adjustmentType === "credit";
+                        if (isCredit && !isOwnerAccount(auth.currentUser)) throw new Error("Only the Owner can remove added study time.");
+                        const field = isCredit ? "studyTimeCreditSeconds" : "studyTimePenaltySeconds";
+                        const current = Math.max(0, Math.floor(Number(profileSnapshot.data()[field]) || 0));
                         transaction.delete(penaltyRef);
                         transaction.set(profileRef, {
-                            studyTimePenaltySeconds: Math.max(0, currentPenaltySeconds - durationSeconds),
-                            studyTimePenaltyUpdatedAt: serverTimestamp()
+                            [field]: Math.max(0, current - durationSeconds),
+                            [isCredit ? "studyTimeCreditUpdatedAt" : "studyTimePenaltyUpdatedAt"]: serverTimestamp()
                         }, { merge: true });
                     });
-                    appAlert("Study time deduction removed.");
-                    await fantzawyaOpenAdminPanelRefresh();
+                    appAlert(adjustmentType === "credit" ? "Added study time removed." : "Study time deduction removed.");
+                    if (currentProfile && auth.currentUser?.uid === penalty.uid) {
+                        const field = adjustmentType === "credit" ? "studyTimeCreditSeconds" : "studyTimePenaltySeconds";
+                        currentProfile[field] = Math.max(0, Math.floor(Number(currentProfile[field]) || 0) - Math.max(0, Math.floor(Number(penalty.durationSeconds) || 0)));
+                        await loadStudyStats(penalty.uid);
+                    }
+                    row.remove();
                 } catch (error) {
                     console.error("Could not remove study penalty:", error);
                     removeButton.disabled = false;
