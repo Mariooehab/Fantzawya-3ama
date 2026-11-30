@@ -1,0 +1,60 @@
+# Firestore Rules patch for Fantzawya Admin Panel and Study Time Penalties
+# This patch is intentionally separate. Do NOT replace the complete firestore.rules file.
+# Insert the helper functions inside service cloud.firestore { match /databases/{database}/documents { ... },
+# immediately after the existing signedIn() helper.
+
+    function isFantzawyaOwner() {
+      return signedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'untiban59@gmail.com';
+    }
+
+    function isFantzawyaActiveAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/adminRoles/$(request.auth.uid))
+        && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.active == true;
+    }
+
+    function isFantzawyaAdmin() {
+      return isFantzawyaOwner() || isFantzawyaActiveAdmin();
+    }
+
+# Then insert these two top-level match blocks at the same nesting level as
+# match /publicProfiles/{userId}, /studySessions/{sessionId}, etc.
+# A suitable location is immediately before match /publicProfiles/{userId}.
+
+    // ADMIN ROLES
+    match /adminRoles/{userId} {
+      // A user can check their own role. Owner and active admins can inspect roles.
+      allow get: if signedIn()
+        && (
+          request.auth.uid == userId
+          || isFantzawyaAdmin()
+        );
+
+      // The Admin Panel loads the complete current-admin list.
+      allow list: if isFantzawyaAdmin();
+
+      // Role changes are performed only by trusted Cloud Functions (Admin SDK).
+      allow create, update, delete: if false;
+    }
+
+    // STUDY TIME PENALTIES
+    match /studyPenalties/{penaltyId} {
+      // Members can read their own deductions; Owner and active admins can read all.
+      allow get, list: if signedIn()
+        && (
+          resource.data.uid == request.auth.uid
+          || isFantzawyaAdmin()
+        );
+
+      // Creation and removal are performed only by trusted Cloud Functions.
+      allow create, update, delete: if false;
+    }
+
+# Important:
+# - Keep every existing rule unchanged.
+# - Do not add studyTimePenaltySeconds to client-writable publicProfiles fields.
+# - Cloud Functions use Firebase Admin SDK, so they bypass Firestore client rules.
+# - After manually inserting the snippets, validate and publish ONLY firestore.rules
+#   when you are ready. The GitHub commit does not publish these rules to Firebase.
