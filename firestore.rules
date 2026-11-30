@@ -1298,29 +1298,55 @@ service cloud.firestore {
           || resource.data.recipientUid == request.auth.uid
         );
 
-      allow update: if signedIn()
-        && resource.data.recipientUid == request.auth.uid
-        && resource.data.status == 'pending'
-        && request.resource.data.diff(resource.data)
-          .affectedKeys()
-          .hasOnly(['status','respondedAt'])
-        && request.resource.data.status in ['accepted','declined']
-        && request.resource.data.respondedAt == request.time
-        && (
-          request.resource.data.status == 'declined'
-          ||
-          (
-            getAfter(
-              /databases/$(database)/documents/studyRooms/$(resource.data.roomId)
-            ).data.status in ['waiting', 'active']
-            && request.auth.uid in getAfter(
-              /databases/$(database)/documents/studyRooms/$(resource.data.roomId)
-            ).data.memberUids
-            && !(request.auth.uid in getAfter(
-              /databases/$(database)/documents/studyRooms/$(resource.data.roomId)
-            ).data.get('kickedUids', []))
+      allow update: if signedIn() && (
+        // Recipient accepts or declines their pending invitation.
+        (
+          resource.data.recipientUid == request.auth.uid
+          && resource.data.status == 'pending'
+          && request.resource.data.diff(resource.data)
+            .affectedKeys()
+            .hasOnly(['status','respondedAt'])
+          && request.resource.data.status in ['accepted','declined']
+          && request.resource.data.respondedAt == request.time
+          && (
+            request.resource.data.status == 'declined'
+            ||
+            (
+              getAfter(
+                /databases/$(database)/documents/studyRooms/$(resource.data.roomId)
+              ).data.status in ['waiting', 'active']
+              && request.auth.uid in getAfter(
+                /databases/$(database)/documents/studyRooms/$(resource.data.roomId)
+              ).data.memberUids
+              && !(request.auth.uid in getAfter(
+                /databases/$(database)/documents/studyRooms/$(resource.data.roomId)
+              ).data.get('kickedUids', []))
+            )
           )
-        );
+        )
+
+        ||
+
+        // Session owner can resend an existing pending/declined invitation.
+        (
+          resource.data.senderUid == request.auth.uid
+          && resource.data.status in ['pending', 'declined']
+          && request.resource.data.roomId == resource.data.roomId
+          && request.resource.data.senderUid == resource.data.senderUid
+          && request.resource.data.recipientUid == resource.data.recipientUid
+          && request.resource.data.status == 'pending'
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.diff(resource.data)
+            .affectedKeys()
+            .hasOnly(['status','createdAt','roomName','mode','senderUsername'])
+          && get(
+            /databases/$(database)/documents/studyRooms/$(resource.data.roomId)
+          ).data.ownerUid == request.auth.uid
+          && get(
+            /databases/$(database)/documents/studyRooms/$(resource.data.roomId)
+          ).data.status in ['waiting', 'active']
+        )
+      );
 
         
 
