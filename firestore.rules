@@ -95,11 +95,9 @@ service cloud.firestore {
       let inviteData = inviteExists ? get(invitePath).data : {};
       let acceptedAt = inviteData.get('respondedAt', room.startedAt);
 
-      return participantUid == room.ownerUid
-        ? roomStartMillis
-        : acceptedAt is timestamp && acceptedAt.toMillis() > roomStartMillis
-          ? acceptedAt.toMillis()
-          : roomStartMillis;
+      return acceptedAt is timestamp && acceptedAt.toMillis() > roomStartMillis
+        ? acceptedAt.toMillis()
+        : roomStartMillis;
     }
 
     function studyRoomParticipantElapsedSeconds(roomId, room, participantUid, endAt) {
