@@ -94,10 +94,13 @@ service cloud.firestore {
       let inviteExists = exists(invitePath);
       let inviteData = inviteExists ? get(invitePath).data : {};
       let acceptedAt = inviteData.get('respondedAt', room.startedAt);
+      let originalCreatorUid = room.get('createdByUid', room.ownerUid);
 
-      return acceptedAt is timestamp && acceptedAt.toMillis() > roomStartMillis
-        ? acceptedAt.toMillis()
-        : roomStartMillis;
+      return participantUid == originalCreatorUid
+        ? roomStartMillis
+        : acceptedAt is timestamp && acceptedAt.toMillis() > roomStartMillis
+          ? acceptedAt.toMillis()
+          : roomStartMillis;
     }
 
     function studyRoomParticipantElapsedSeconds(roomId, room, participantUid, endAt) {
@@ -768,6 +771,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly([
           'name',
           'ownerUid',
+          'createdByUid',
           'ownerUsername',
           'memberUids',
           'mode',
@@ -782,6 +786,7 @@ service cloud.firestore {
         && request.resource.data.name.size() >= 1
         && request.resource.data.name.size() <= 48
         && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.ownerUsername is string
         && request.resource.data.ownerUsername.size() <= 20
         && request.resource.data.memberUids == [request.auth.uid]
