@@ -7,6 +7,21 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isFantzawyaOwner() {
+      return signedIn()
+        && request.auth.token.email == 'untiban59@gmail.com';
+    }
+
+    function isFantzawyaActiveAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/adminRoles/$(request.auth.uid))
+        && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.active == true;
+    }
+
+    function isFantzawyaAdmin() {
+      return isFantzawyaOwner() || isFantzawyaActiveAdmin();
+    }
+
     function owner(userId) {
       return signedIn() && request.auth.uid == userId;
     }
@@ -330,6 +345,13 @@ service cloud.firestore {
         && request.resource.data.coverUrl is string
         && request.resource.data.coverUrl.size() <= 2000
         && request.resource.data.updatedAt == request.time;
+
+      allow update: if isFantzawyaAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['studyTimePenaltySeconds', 'studyTimePenaltyUpdatedAt'])
+        && request.resource.data.studyTimePenaltySeconds is int
+        && request.resource.data.studyTimePenaltySeconds >= 0
+        && request.resource.data.studyTimePenaltyUpdatedAt == request.time;
 
       allow delete: if false;
     }
@@ -1269,6 +1291,67 @@ service cloud.firestore {
         
 
       allow delete: if false;
+    }
+
+    
+    // ADMIN ROLES: only the authenticated Website Owner can grant or revoke admins.
+    match /adminRoles/{userId} {
+      allow read: if signedIn()
+        && (request.auth.uid == userId || isFantzawyaAdmin());
+
+      allow create, update: if isFantzawyaOwner()
+        && userId != request.auth.uid
+        && request.resource.data.keys().hasOnly([
+          'uid', 'role', 'active', 'createdAt', 'updatedAt',
+          'grantedBy', 'revokedBy'
+        ])
+        && request.resource.data.keys().hasAll([
+          'uid', 'role', 'active', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.uid == userId
+        && request.resource.data.role == 'admin'
+        && request.resource.data.active is bool
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt == request.time
+        && (
+          (request.resource.data.active == true
+            && request.resource.data.grantedBy == request.auth.uid)
+          ||
+          (request.resource.data.active == false
+            && request.resource.data.revokedBy == request.auth.uid)
+        );
+
+      allow delete: if false;
+    }
+
+    // STUDY PENALTIES: members can read only their own deductions; admins manage them.
+    match /studyPenalties/{penaltyId} {
+      allow read: if isFantzawyaAdmin()
+        || (signedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if isFantzawyaAdmin()
+        && request.resource.data.keys().hasOnly([
+          'uid', 'durationSeconds', 'reason', 'issuedBy', 'issuerRole', 'createdAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'uid', 'durationSeconds', 'reason', 'issuedBy', 'issuerRole', 'createdAt'
+        ])
+        && request.resource.data.uid is string
+        && request.resource.data.durationSeconds is int
+        && request.resource.data.durationSeconds > 0
+        && request.resource.data.durationSeconds <= 31536000
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() > 0
+        && request.resource.data.reason.size() <= 300
+        && request.resource.data.issuedBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && (
+          (isFantzawyaOwner() && request.resource.data.issuerRole == 'owner')
+          || (!isFantzawyaOwner() && request.resource.data.issuerRole == 'admin')
+        );
+
+      allow update: if false;
+      allow delete: if isFantzawyaAdmin();
     }
   }
 }
