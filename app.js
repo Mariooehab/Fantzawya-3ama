@@ -5986,7 +5986,9 @@ async function loadLeagueRanking() {
         members.forEach(member => {
             const memberProfile = profileDataByUid.get(member.uid) || {};
             member.stats = calculateStudyStatistics(recordsByUser.get(member.uid) || [], memberProfile.studyTimeZone || "UTC");
-            member.stats.totalSeconds = Math.max(0, member.stats.totalSeconds - Math.max(0, Math.floor(Number(memberProfile.studyTimePenaltySeconds) || 0)));
+            const penaltySeconds = Math.max(0, Math.floor(Number(memberProfile.studyTimePenaltySeconds) || 0));
+            const creditSeconds = Math.max(0, Math.floor(Number(memberProfile.studyTimeCreditSeconds) || 0));
+            member.stats.totalSeconds = Math.max(0, member.stats.totalSeconds - penaltySeconds + creditSeconds);
         });
         const ranked = [...members.values()].sort((a,b) => b.stats.totalSeconds-a.stats.totalSeconds || a.username.localeCompare(b.username));
         list.replaceChildren();
