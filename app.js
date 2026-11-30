@@ -5926,19 +5926,29 @@ async function loadLeagueRanking() {
     try {
         const members = new Map((activeLeagueData.memberUids || []).map(uid => [uid, { uid, username: "Member" }]));
         const memberUids = [...members.keys()];
+        // Restrict both activity reads to this league's members. Reading the
+        // entire studySessions collection here caused unnecessary reads that
+        // grew with every user's activity across the app.
+        const timerSessionQueries = [];
         const roomSessionQueries = [];
         for (let i = 0; i < memberUids.length; i += 30) {
+            const uidChunk = memberUids.slice(i, i + 30);
+            timerSessionQueries.push(getDocs(query(
+                collection(db, "studySessions"),
+                where("uid", "in", uidChunk)
+            )));
             roomSessionQueries.push(getDocs(query(
                 collection(db, "studyRoomCompletions"),
-                where("uid", "in", memberUids.slice(i, i + 30))
+                where("uid", "in", uidChunk)
             )));
         }
-        const [sessionSnap, roomSessionSnaps] = await Promise.all([
-            getDocs(collection(db, "studySessions")),
+        const [timerSessionSnaps, roomSessionSnaps] = await Promise.all([
+            Promise.all(timerSessionQueries),
             Promise.all(roomSessionQueries)
         ]);
+        const timerDocs = timerSessionSnaps.flatMap(snapshot => snapshot.docs);
         const roomDocs = roomSessionSnaps.flatMap(snapshot => snapshot.docs);
-        const records = normalizeStudyRecords(sessionSnap.docs, roomDocs);
+        const records = normalizeStudyRecords(timerDocs, roomDocs);
         const rankingStarts = activeLeagueData.memberRankingStarts || {};
         const recordsForLeague = activeLeagueData.rankingFromZero === true
             ? records.map(record => {
@@ -5953,7 +5963,7 @@ async function loadLeagueRanking() {
                 return countedSeconds > 0 ? { ...record, durationSeconds: Math.min(originalDuration, countedSeconds) } : null;
             }).filter(Boolean)
             : records;
-        sessionSnap.forEach(item => {
+        timerDocs.forEach(item => {
             const data = item.data();
             const member = members.get(data.uid);
             if (member && data.username) member.username = data.username;
