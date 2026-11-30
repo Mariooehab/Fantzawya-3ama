@@ -232,22 +232,27 @@ async function checkForAppUpdateAnnouncement(user) {
         if (!updateSnapshot.exists() || auth.currentUser?.uid !== user.uid) return;
 
         const update = updateSnapshot.data();
-        const version = String(update.version || "").trim();
-        if (update.active !== true || !version) return;
+        // Keep browser announcements separate from Android app update notices.
+        const isMobileApp = Boolean(window.Capacitor?.isNativePlatform?.());
+        const platform = isMobileApp ? "mobile" : "web";
+        const active = update[platform + "Active"] === true;
+        const version = String(update[platform + "Version"] || "").trim();
+        if (!active || !version) return;
 
-        const seenKey = `fantzawya_seen_update_${user.uid}_${version}`;
+        const seenKey = `fantzawya_seen_update_${platform}_${user.uid}_${version}`;
         if (localStorage.getItem(seenKey) === "1") return;
 
-        // Save before opening so auth refreshes or repeated dashboard loads don't duplicate it.
+        const title = String(update[platform + "Title"] || (isMobileApp ? "Mobile app update" : "New website features")).trim();
+        const message = String(update[platform + "Message"] || (isMobileApp
+            ? "A new mobile app update is available."
+            : "New features have been added to the Fantzawya 3ama website.")).trim();
+
         localStorage.setItem(seenKey, "1");
-        const title = String(update.title || "New Fantzawya update").trim();
-        const message = String(update.message || "A new update is available.").trim();
         await showAppPopup(`${message}\n\nVersion ${version}`, {
             title,
             okLabel: "GOT IT"
         });
     } catch (error) {
-        // Announcement failures must never block dashboard loading.
         console.warn("Could not load the remote update announcement:", error);
     }
 }
