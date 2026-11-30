@@ -4,34 +4,92 @@ on:
   push:
     branches:
       - build/android-apk-capacitor
+
 permissions:
   contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
+
       - name: Install Capacitor
         run: npm install
+
       - name: Prepare web assets
         run: npm run android:prepare
+
       - name: Add Android platform
         run: npx cap add android
+
       - name: Sync Android project
         run: npx cap sync android
-      - name: Build debug APK
+
+      - name: Configure release signing and version
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          BUILD_NUMBER: ${{ github.run_number }}
+          KEYSTORE_FILE: ${{ runner.temp }}/fantzawya-release.jks
+        run: |
+          set -e
+          test -n "$KEYSTORE_BASE64" || { echo "Missing ANDROID_KEYSTORE_BASE64 secret"; exit 1; }
+          test -n "$KEYSTORE_PASSWORD" || { echo "Missing ANDROID_KEYSTORE_PASSWORD secret"; exit 1; }
+          test -n "$KEY_ALIAS" || { echo "Missing ANDROID_KEY_ALIAS secret"; exit 1; }
+          test -n "$KEY_PASSWORD" || { echo "Missing ANDROID_KEY_PASSWORD secret"; exit 1; }
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          export KEYSTORE_FILE KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD BUILD_NUMBER
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import re
+
+          gradle = Path("android/app/build.gradle")
+          source = gradle.read_text()
+          source, code_count = re.subn(r'versionCode\s+\d+', 'versionCode ' + os.environ['BUILD_NUMBER'], source, count=1)
+          source, name_count = re.subn(r'versionName\s+"[^"]+"', 'versionName "1.0.' + os.environ['BUILD_NUMBER'] + '"', source, count=1)
+          if code_count != 1 or name_count != 1:
+              raise SystemExit("Could not safely update versionCode/versionName in app/build.gradle")
+
+          signing_block = '''
+              signingConfigs {
+                  release {
+                      storeFile file(System.getenv("KEYSTORE_FILE"))
+                      storePassword System.getenv("KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("KEY_ALIAS")
+                      keyPassword System.getenv("KEY_PASSWORD")
+                  }
+              }
+          '''
+          if 'signingConfigs {' not in source:
+              source = source.replace('    buildTypes {', signing_block + '\n    buildTypes {', 1)
+
+          release_pattern = r'release\s*\{'
+          source, release_count = re.subn(release_pattern, 'release {\n            signingConfig signingConfigs.release', source, count=1)
+          if release_count != 1:
+              raise SystemExit("Could not locate release buildType in app/build.gradle")
+          gradle.write_text(source)
+          PY
+
+      - name: Build signed release APK
         working-directory: android
-        run: ./gradlew assembleDebug
+        run: ./gradlew assembleRelease
+
       - uses: actions/upload-artifact@v4
         with:
-          name: Fantzawya-3ama-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: Fantzawya-3ama-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
