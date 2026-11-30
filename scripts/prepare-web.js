@@ -12,3 +12,4 @@ await cp(path.join(root, "images"), path.join(webDir, "images"), { recursive: tr
 const buildNumber = Number(process.env.BUILD_NUMBER || 0);
 await writeFile(path.join(webDir, "app-build-info.js"), `export const APP_BUILD_NUMBER = ${Number.isSafeInteger(buildNumber) && buildNumber >= 0 ? buildNumber : 0};`);
 console.log("Prepared Android web assets:", files.join(", "));
+console.log("Android build number:", buildNumber);
