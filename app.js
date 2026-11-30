@@ -830,7 +830,7 @@ if (saveProfileBtn) saveProfileBtn.addEventListener("click", async () => {
             studyTimeZone: currentProfile?.studyTimeZone || getLocalStudyTimeZone(),
             ...(isOwnerAccount(user) ? { isOwner: true } : {}),
             updatedAt: serverTimestamp()
-        });
+        }, { merge: true });
 
         currentProfile = { ...currentProfile, username, avatarUrl, coverUrl, studyTimeZone: currentProfile?.studyTimeZone || getLocalStudyTimeZone() };
         document.getElementById("welcomeUsername").textContent = username;
@@ -2283,6 +2283,7 @@ async function searchFriend() {
         else avatar.textContent = (person.username || "U").charAt(0).toUpperCase();
         const name = document.createElement("strong"); name.textContent = person.username;
         if (person.isOwner === true) appendOwnerTag(name, "👑 OWNER");
+        else if (person.isAdmin === true) appendOwnerTag(name, "🛡️ ADMIN", "admin-tag");
         const add = document.createElement("button"); add.type = "button"; add.className = "community-action-btn"; add.textContent = "ADD FRIEND";
         add.addEventListener("click", () => sendFriendRequest(person, add));
         card.append(avatar, name, add); result.append(card);
@@ -2384,6 +2385,7 @@ async function loadFriends(uid) {
             const details = document.createElement("span"); details.className = "friend-identity-text";
             const label = document.createElement("strong"); label.textContent = person.username || "Friend";
             if (person.isOwner === true) appendOwnerTag(label, "👑 OWNER");
+            else if (person.isAdmin === true) appendOwnerTag(label, "🛡️ ADMIN", "admin-tag");
             if (person.isOwner === true) avatar.classList.add("owner-avatar");
             const handle = document.createElement("small"); handle.textContent = `@${person.username || "member"}`;
             details.append(label, handle); identity.append(avatar, details);
@@ -2522,6 +2524,7 @@ async function openFriendProfile(person, favorite) {
     friendName.textContent = person.username || "Friend";
     friendName.querySelectorAll(".owner-tag").forEach(tag => tag.remove());
     if (person.isOwner === true) appendOwnerTag(friendName, "👑 WEBSITE OWNER & MAKER", "owner-tag-large");
+    else if (person.isAdmin === true) appendOwnerTag(friendName, "🛡️ ADMIN", "owner-tag-large admin-tag");
     avatar.classList.toggle("owner-avatar", person.isOwner === true);
     document.getElementById("friendProfileUsername").textContent = `@${person.username || "member"}`;
     const statsBox = document.getElementById("friendProfileStats");
@@ -5877,12 +5880,14 @@ async function loadLeagueRanking() {
         });
         const profiles = await Promise.all([...members.keys()].map(uid => getDoc(doc(db, "publicProfiles", uid))));
         const ownerUids = new Set();
+        const adminUids = new Set();
         const profileDataByUid = new Map();
         profiles.forEach(p => {
             if (!p.exists() || !members.has(p.id)) return;
             profileDataByUid.set(p.id, p.data());
             members.get(p.id).username = p.data().username || members.get(p.id).username;
             if (p.data().isOwner === true) ownerUids.add(p.id);
+            if (p.data().isAdmin === true) adminUids.add(p.id);
         });
         const recordsByUser = new Map();
         recordsForLeague.forEach(record => {
@@ -5897,7 +5902,7 @@ async function loadLeagueRanking() {
         });
         const ranked = [...members.values()].sort((a,b) => b.stats.totalSeconds-a.stats.totalSeconds || a.username.localeCompare(b.username));
         list.replaceChildren();
-        ranked.forEach((member, i) => { const row = document.createElement("div"); row.className = "friend-list-row"; const name = document.createElement("strong"); name.textContent = `${i+1}. ${member.username}${member.uid === auth.currentUser.uid ? " (YOU)" : ""}`; if (ownerUids.has(member.uid)) appendOwnerTag(name, "👑 OWNER"); const time = document.createElement("small"); time.textContent = `${formatStudyDuration(member.stats.totalSeconds)} total · ${member.stats.completedSessions} sessions · ${member.stats.studyDays} study days`; time.title = activeLeagueData.rankingFromZero === true ? "Study time since this member joined the league; profile totals are unchanged." : "Total study time from completed timer and shared sessions"; row.append(name,time); list.append(row); });
+        ranked.forEach((member, i) => { const row = document.createElement("div"); row.className = "friend-list-row"; const name = document.createElement("strong"); name.textContent = `${i+1}. ${member.username}${member.uid === auth.currentUser.uid ? " (YOU)" : ""}`; if (ownerUids.has(member.uid)) appendOwnerTag(name, "👑 OWNER"); else if (adminUids.has(member.uid)) appendOwnerTag(name, "🛡️ ADMIN", "admin-tag"); const time = document.createElement("small"); time.textContent = `${formatStudyDuration(member.stats.totalSeconds)} total · ${member.stats.completedSessions} sessions · ${member.stats.studyDays} study days`; time.title = activeLeagueData.rankingFromZero === true ? "Study time since this member joined the league; profile totals are unchanged." : "Total study time from completed timer and shared sessions"; row.append(name,time); list.append(row); });
     } catch (error) { console.error(error); list.textContent = `Could not calculate ranking (${error.code || error.message}).`; }
 }
 
@@ -6408,18 +6413,29 @@ async function fantzawyaOpenAdminPanel() {
                         throw new Error("The Owner account cannot be changed.");
                     }
                     const roleRef = doc(db, "adminRoles", targetUid);
-                    const existingRole = await getDoc(roleRef);
-                    const roleData = {
-                        uid: targetUid,
-                        role: "admin",
-                        active: action === "grant",
-                        createdAt: existingRole.exists() ? existingRole.data().createdAt : serverTimestamp(),
-                        updatedAt: serverTimestamp(),
-                        ...(action === "grant"
-                            ? { grantedBy: auth.currentUser.uid }
-                            : { revokedBy: auth.currentUser.uid })
-                    };
-                    await setDoc(roleRef, roleData, { merge: true });
+                    const publicProfileRef = doc(db, "publicProfiles", targetUid);
+                    await runTransaction(db, async transaction => {
+                        const [existingRole, publicProfile] = await Promise.all([
+                            transaction.get(roleRef),
+                            transaction.get(publicProfileRef)
+                        ]);
+                        if (!publicProfile.exists()) throw new Error("Member public profile not found.");
+                        const roleData = {
+                            uid: targetUid,
+                            role: "admin",
+                            active: action === "grant",
+                            createdAt: existingRole.exists() ? existingRole.data().createdAt : serverTimestamp(),
+                            updatedAt: serverTimestamp(),
+                            ...(action === "grant"
+                                ? { grantedBy: auth.currentUser.uid }
+                                : { revokedBy: auth.currentUser.uid })
+                        };
+                        transaction.set(roleRef, roleData, { merge: true });
+                        transaction.update(publicProfileRef, {
+                            isAdmin: action === "grant",
+                            updatedAt: serverTimestamp()
+                        });
+                    });
                     appAlert(action === "grant" ? "Admin access granted successfully." : "Admin access revoked successfully.");
                     await fantzawyaOpenAdminPanelRefresh();
                 } catch (error) {
