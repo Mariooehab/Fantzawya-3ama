@@ -3142,8 +3142,22 @@ async function startStudySession() {
         return;
     }
 
+    let untilEndAtMs = null;
+    if (timerMode === "until") {
+        untilEndAtMs = new Date(untilDateTimeInput?.value || "").getTime();
+        const remainingMs = untilEndAtMs - Date.now();
+
+        // Keep enough time for the Firestore request to reach the server
+        // before the selected end timestamp.
+        if (!Number.isFinite(untilEndAtMs) || remainingMs < 30_000 || remainingMs > 366 * 86400 * 1000) {
+            setTimerMessage("Choose an end time at least 30 seconds in the future and within one year.", true);
+            return;
+        }
+
+        // Calculate the duration from the exact timestamp being saved to Firestore.
+        settings.studyDurationSeconds = Math.ceil(remainingMs / 1000);
+    }
     const plannedSeconds = ["countdown", "until"].includes(timerMode) ? settings.studyDurationSeconds : 0;
-    const untilEndAtMs = timerMode === "until" ? new Date(untilDateTimeInput.value).getTime() : null;
     startingSession = true;
     timerStartBtn.disabled = true;
     timerStartBtn.textContent = "STARTING...";
