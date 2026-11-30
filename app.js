@@ -1,4 +1,4 @@
-import { auth, db, functions, httpsCallable } from "./firebase.js";
+import { auth, db } from "./firebase.js";
 import {
     calculateStudyStatistics,
     formatStudyDate,
@@ -6146,12 +6146,6 @@ function fantzawyaCreateAdminPanel() {
     return overlay;
 }
 
-async function fantzawyaCallFunction(name, payload) {
-    const callable = httpsCallable(functions, name);
-    const response = await callable(payload);
-    return response.data;
-}
-
 function fantzawyaAdminField(labelText, input) {
     const wrapper = fantzawyaAdminElement("label", "fantz-admin-field");
     wrapper.append(fantzawyaAdminElement("span", "", labelText), input);
@@ -6279,7 +6273,25 @@ async function fantzawyaOpenAdminPanel() {
             addButton.disabled = true;
             penaltyStatus.textContent = "Saving deduction...";
             try {
-                await fantzawyaCallFunction("addStudyPenalty", { targetUid: uid, durationSeconds, reason });
+                const penaltyRef = doc(collection(db, "studyPenalties"));
+                const profileRef = doc(db, "publicProfiles", uid);
+                await runTransaction(db, async transaction => {
+                    const profileSnapshot = await transaction.get(profileRef);
+                    if (!profileSnapshot.exists()) throw new Error("Member profile not found.");
+                    const currentPenaltySeconds = Math.max(0, Math.floor(Number(profileSnapshot.data().studyTimePenaltySeconds) || 0));
+                    transaction.set(penaltyRef, {
+                        uid,
+                        durationSeconds,
+                        reason,
+                        issuedBy: auth.currentUser.uid,
+                        issuerRole: fantzawyaAdminRole,
+                        createdAt: serverTimestamp()
+                    });
+                    transaction.set(profileRef, {
+                        studyTimePenaltySeconds: currentPenaltySeconds + durationSeconds,
+                        studyTimePenaltyUpdatedAt: serverTimestamp()
+                    }, { merge: true });
+                });
                 appAlert("Study time deduction added successfully.");
                 await fantzawyaOpenAdminPanelRefresh();
             } catch (error) {
@@ -6333,7 +6345,23 @@ async function fantzawyaOpenAdminPanel() {
                 revokeButton.disabled = true;
                 roleStatus.textContent = "Updating role...";
                 try {
-                    await fantzawyaCallFunction("manageFantzawyaAdmin", { action, targetUid: roleSelect.value });
+                    const targetUid = roleSelect.value;
+                    if (!auth.currentUser || targetUid === auth.currentUser.uid) {
+                        throw new Error("The Owner account cannot be changed.");
+                    }
+                    const roleRef = doc(db, "adminRoles", targetUid);
+                    const existingRole = await getDoc(roleRef);
+                    const roleData = {
+                        uid: targetUid,
+                        role: "admin",
+                        active: action === "grant",
+                        createdAt: existingRole.exists() ? existingRole.data().createdAt : serverTimestamp(),
+                        updatedAt: serverTimestamp(),
+                        ...(action === "grant"
+                            ? { grantedBy: auth.currentUser.uid }
+                            : { revokedBy: auth.currentUser.uid })
+                    };
+                    await setDoc(roleRef, roleData, { merge: true });
                     appAlert(action === "grant" ? "Admin access granted successfully." : "Admin access revoked successfully.");
                     await fantzawyaOpenAdminPanelRefresh();
                 } catch (error) {
@@ -6380,7 +6408,24 @@ async function fantzawyaOpenAdminPanel() {
                 if (!await appConfirm("Remove this deduction? The member's effective study time will be recalculated.")) return;
                 removeButton.disabled = true;
                 try {
-                    await fantzawyaCallFunction("removeStudyPenalty", { penaltyId: penalty.id });
+                    const penaltyRef = doc(db, "studyPenalties", penalty.id);
+                    await runTransaction(db, async transaction => {
+                        const penaltySnapshot = await transaction.get(penaltyRef);
+                        if (!penaltySnapshot.exists()) throw new Error("This deduction no longer exists.");
+                        const penaltyData = penaltySnapshot.data();
+                        const targetUid = String(penaltyData.uid || "");
+                        if (!targetUid) throw new Error("The deduction has an invalid member ID.");
+                        const profileRef = doc(db, "publicProfiles", targetUid);
+                        const profileSnapshot = await transaction.get(profileRef);
+                        if (!profileSnapshot.exists()) throw new Error("Member profile not found.");
+                        const currentPenaltySeconds = Math.max(0, Math.floor(Number(profileSnapshot.data().studyTimePenaltySeconds) || 0));
+                        const durationSeconds = Math.max(0, Math.floor(Number(penaltyData.durationSeconds) || 0));
+                        transaction.delete(penaltyRef);
+                        transaction.set(profileRef, {
+                            studyTimePenaltySeconds: Math.max(0, currentPenaltySeconds - durationSeconds),
+                            studyTimePenaltyUpdatedAt: serverTimestamp()
+                        }, { merge: true });
+                    });
                     appAlert("Study time deduction removed.");
                     await fantzawyaOpenAdminPanelRefresh();
                 } catch (error) {
