@@ -217,6 +217,15 @@ function showVersionGate({ title = "Update required", message = "A newer version
 }
 
 async function checkMinimumAppVersion() {
+    // Mandatory minimum-build checks apply only to native Android/iOS apps.
+    // The website uses its independent web update announcement settings.
+    if (!window.Capacitor?.isNativePlatform?.()) {
+        appVersionGatePassed = true;
+        const gate = document.getElementById("appVersionGate");
+        if (gate) gate.hidden = true;
+        return true;
+    }
+
     const retryButton = document.getElementById("appVersionRetry");
     if (retryButton) { retryButton.disabled = true; retryButton.textContent = "CHECKING..."; }
     showVersionGate({ title: "Checking for updates", message: "Please wait while we verify your app version." });
@@ -255,6 +264,8 @@ async function checkMinimumAppVersion() {
 }
 
 function ensureAppVersionGate() {
+    // Never block the browser website with the Android minimum-build gate.
+    if (!window.Capacitor?.isNativePlatform?.()) return Promise.resolve(true);
     if (appVersionGatePassed) return Promise.resolve(true);
     if (!appVersionGatePromise) {
         appVersionGatePromise = checkMinimumAppVersion().finally(() => { appVersionGatePromise = null; });
