@@ -4196,7 +4196,12 @@ async function respondStudyInvite(inviteId, roomId, accept, button = null) {
         const roomRef = doc(db, "studyRooms", roomId);
 
         if (accept) {
-            await runTransaction(db, async (transaction) => {
+            // Firestore may temporarily return RESOURCE_EXHAUSTED during a short
+            // quota/rate-limit spike. Retry only transient failures with backoff.
+            let joinAttempt = 0;
+            while (true) {
+              try {
+                await runTransaction(db, async (transaction) => {
                 // Read both documents before writing.
                 const [inviteSnapshot, roomSnapshot] = await Promise.all([
                     transaction.get(inviteRef),
@@ -4264,7 +4269,20 @@ async function respondStudyInvite(inviteId, roomId, accept, button = null) {
                     status: "accepted",
                     respondedAt: serverTimestamp()
                 });
-            });
+                });
+                break;
+              } catch (transactionError) {
+                const retryable = ["resource-exhausted", "unavailable", "deadline-exceeded"]
+                    .includes(transactionError?.code);
+                if (!retryable || joinAttempt >= 2) throw transactionError;
+                const delayMs = 1500 * (2 ** joinAttempt);
+                joinAttempt++;
+                console.warn(
+                    `Study Session join temporarily failed (${transactionError.code}); retrying in ${delayMs}ms.`
+                );
+                await new Promise(resolve => setTimeout(resolve, delayMs));
+              }
+            }
 
             await openStudyRoom(roomId);
 
@@ -4278,8 +4296,9 @@ async function respondStudyInvite(inviteId, roomId, accept, button = null) {
     } catch (error) {
         console.error("Study Session invitation action failed:", error);
 
+        const errorCode = error?.code ? ` [${error.code}]` : "";
         showAppPopup(
-            `Could not ${accept ? "join" : "decline"} invitation: ${
+            `Could not ${accept ? "join" : "decline"} invitation:${errorCode} ${
                 error?.message || "An unexpected error occurred."
             }`,
             { error: true }
