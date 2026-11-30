@@ -480,7 +480,8 @@ service cloud.firestore {
           'startedAt',
           'status',
           'pausedSeconds',
-          'durationSeconds'
+          'durationSeconds',
+          'targetEndAt'
         ])
         && request.resource.data.keys().hasOnly([
           'uid',
@@ -490,31 +491,41 @@ service cloud.firestore {
           'startedAt',
           'status',
           'pausedSeconds',
-          'durationSeconds'
+          'durationSeconds',
+          'targetEndAt'
         ])
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.username is string
         && request.resource.data.username.size() >= 3
         && request.resource.data.username.size() <= 20
-        && request.resource.data.mode in ['countdown','stopwatch']
+        && request.resource.data.mode in ['countdown','stopwatch','until']
         && request.resource.data.plannedSeconds is int
-        && request.resource.data.plannedSeconds >= 0
-        && request.resource.data.plannedSeconds <= 86400
+        && request.resource.data.startedAt == request.time
+        && request.resource.data.status == 'active'
+        && request.resource.data.pausedSeconds == 0
+        && request.resource.data.durationSeconds == 0
         && (
           (
             request.resource.data.mode == 'countdown'
             && request.resource.data.plannedSeconds >= 1
+            && request.resource.data.plannedSeconds <= 86400
+            && request.resource.data.targetEndAt == null
           )
           ||
           (
             request.resource.data.mode == 'stopwatch'
             && request.resource.data.plannedSeconds == 0
+            && request.resource.data.targetEndAt == null
           )
-        )
-        && request.resource.data.startedAt == request.time
-        && request.resource.data.status == 'active'
-        && request.resource.data.pausedSeconds == 0
-        && request.resource.data.durationSeconds == 0;
+          ||
+          (
+            request.resource.data.mode == 'until'
+            && request.resource.data.plannedSeconds >= 1
+            && request.resource.data.plannedSeconds <= 31622400
+            && request.resource.data.targetEndAt is timestamp
+            && request.resource.data.targetEndAt > request.time
+          )
+        );
 
       allow update: if signedIn()
         && resource.data.uid == request.auth.uid
@@ -533,16 +544,17 @@ service cloud.firestore {
           'status',
           'durationSeconds',
           'pausedSeconds',
-          'plannedSeconds'
+          'plannedSeconds',
+          'targetEndAt'
         ])
         && request.resource.data.endedAt == request.time
         && request.resource.data.status == 'completed'
         && request.resource.data.durationSeconds is int
         && request.resource.data.durationSeconds >= 1
-        && request.resource.data.durationSeconds <= 604800
+        && request.resource.data.durationSeconds <= 31622400
         && request.resource.data.pausedSeconds is int
         && request.resource.data.pausedSeconds >= 0
-        && request.resource.data.pausedSeconds <= 604800
+        && request.resource.data.pausedSeconds <= 31622400
         && request.resource.data.pausedSeconds <= math.floor(
           (request.time.toMillis() - resource.data.startedAt.toMillis()) / 1000
         )
@@ -552,17 +564,23 @@ service cloud.firestore {
             (request.time.toMillis() - resource.data.startedAt.toMillis()) / 1000
           )
         && request.resource.data.plannedSeconds is int
-        && request.resource.data.plannedSeconds >= 0
-        && request.resource.data.plannedSeconds <= 86400
         && (
           (
             request.resource.data.mode == 'countdown'
             && request.resource.data.plannedSeconds >= 1
+            && request.resource.data.plannedSeconds <= 86400
           )
           ||
           (
             request.resource.data.mode == 'stopwatch'
             && request.resource.data.plannedSeconds == 0
+          )
+          ||
+          (
+            request.resource.data.mode == 'until'
+            && request.resource.data.plannedSeconds >= 1
+            && request.resource.data.plannedSeconds <= 31622400
+            && request.resource.data.targetEndAt is timestamp
           )
         )
         && request.time > resource.data.startedAt;
@@ -1298,29 +1316,55 @@ service cloud.firestore {
           || resource.data.recipientUid == request.auth.uid
         );
 
-      allow update: if signedIn()
-        && resource.data.recipientUid == request.auth.uid
-        && resource.data.status == 'pending'
-        && request.resource.data.diff(resource.data)
-          .affectedKeys()
-          .hasOnly(['status','respondedAt'])
-        && request.resource.data.status in ['accepted','declined']
-        && request.resource.data.respondedAt == request.time
-        && (
-          request.resource.data.status == 'declined'
-          ||
-          (
-            getAfter(
-              /databases/$(database)/documents/studyRooms/$(resource.data.roomId)
-            ).data.status in ['waiting', 'active']
-            && request.auth.uid in getAfter(
-              /databases/$(database)/documents/studyRooms/$(resource.data.roomId)
-            ).data.memberUids
-            && !(request.auth.uid in getAfter(
-              /databases/$(database)/documents/studyRooms/$(resource.data.roomId)
-            ).data.get('kickedUids', []))
+      allow update: if signedIn() && (
+        // Recipient accepts or declines their pending invitation.
+        (
+          resource.data.recipientUid == request.auth.uid
+          && resource.data.status == 'pending'
+          && request.resource.data.diff(resource.data)
+            .affectedKeys()
+            .hasOnly(['status','respondedAt'])
+          && request.resource.data.status in ['accepted','declined']
+          && request.resource.data.respondedAt == request.time
+          && (
+            request.resource.data.status == 'declined'
+            ||
+            (
+              getAfter(
+                /databases/$(database)/documents/studyRooms/$(resource.data.roomId)
+              ).data.status in ['waiting', 'active']
+              && request.auth.uid in getAfter(
+                /databases/$(database)/documents/studyRooms/$(resource.data.roomId)
+              ).data.memberUids
+              && !(request.auth.uid in getAfter(
+                /databases/$(database)/documents/studyRooms/$(resource.data.roomId)
+              ).data.get('kickedUids', []))
+            )
           )
-        );
+        )
+
+        ||
+
+        // Session owner can resend an existing pending/declined invitation.
+        (
+          resource.data.senderUid == request.auth.uid
+          && resource.data.status in ['pending', 'declined']
+          && request.resource.data.roomId == resource.data.roomId
+          && request.resource.data.senderUid == resource.data.senderUid
+          && request.resource.data.recipientUid == resource.data.recipientUid
+          && request.resource.data.status == 'pending'
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.diff(resource.data)
+            .affectedKeys()
+            .hasOnly(['status','createdAt','roomName','mode','senderUsername'])
+          && get(
+            /databases/$(database)/documents/studyRooms/$(resource.data.roomId)
+          ).data.ownerUid == request.auth.uid
+          && get(
+            /databases/$(database)/documents/studyRooms/$(resource.data.roomId)
+          ).data.status in ['waiting', 'active']
+        )
+      );
 
         
 

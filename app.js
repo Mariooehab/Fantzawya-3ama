@@ -3142,8 +3142,22 @@ async function startStudySession() {
         return;
     }
 
+    let untilEndAtMs = null;
+    if (timerMode === "until") {
+        untilEndAtMs = new Date(untilDateTimeInput?.value || "").getTime();
+        const remainingMs = untilEndAtMs - Date.now();
+
+        // Keep enough time for the Firestore request to reach the server
+        // before the selected end timestamp.
+        if (!Number.isFinite(untilEndAtMs) || remainingMs < 30_000 || remainingMs > 366 * 86400 * 1000) {
+            setTimerMessage("Choose an end time at least 30 seconds in the future and within one year.", true);
+            return;
+        }
+
+        // Calculate the duration from the exact timestamp being saved to Firestore.
+        settings.studyDurationSeconds = Math.ceil(remainingMs / 1000);
+    }
     const plannedSeconds = ["countdown", "until"].includes(timerMode) ? settings.studyDurationSeconds : 0;
-    const untilEndAtMs = timerMode === "until" ? new Date(untilDateTimeInput.value).getTime() : null;
     startingSession = true;
     timerStartBtn.disabled = true;
     timerStartBtn.textContent = "STARTING...";
@@ -3158,7 +3172,8 @@ async function startStudySession() {
             startedAt: serverTimestamp(),
             status: "active",
             pausedSeconds: 0,
-            durationSeconds: 0
+            durationSeconds: 0,
+            targetEndAt: timerMode === "until" ? Timestamp.fromMillis(untilEndAtMs) : null
         };
 
         await setDoc(sessionRef, newSession);
@@ -4119,12 +4134,10 @@ async function sendMoreStudyRoomInvites() {
     try {
         for (const friendUid of selectedUids) {
             const inviteRef = doc(db, "studyRoomInvites", `${activeStudyRoomId}_${friendUid}`);
-            const existingInvite = await getDoc(inviteRef);
-            if (existingInvite.exists()) {
-                skipped++;
-                continue;
-            }
 
+            // Create a new invite or refresh an existing pending/declined invite.
+            // Do not read a missing invite first: Firestore rules cannot authorize
+            // a read based on senderUid/recipientUid when the document does not exist.
             await setDoc(inviteRef, {
                 roomId: activeStudyRoomId,
                 roomName: room.name || "Study Session",
@@ -4134,7 +4147,7 @@ async function sendMoreStudyRoomInvites() {
                 recipientUid: friendUid,
                 status: "pending",
                 createdAt: serverTimestamp()
-            });
+            }, { merge: true });
             sent++;
         }
 
