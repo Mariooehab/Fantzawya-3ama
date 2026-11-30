@@ -4171,7 +4171,7 @@ async function createStudyRoom(){
     btn.disabled=true; status.textContent="Creating your room...";
     try{
         const roomRef=doc(collection(db,"studyRooms"));
-        const room={name,ownerUid:user.uid,ownerUsername:currentProfile?.username||"Member",memberUids:[user.uid],mode,durationSeconds,targetEndAt,status:"waiting",createdAt:serverTimestamp(),startedAt:null,endedAt:null};
+        const room={name,ownerUid:user.uid,createdByUid:user.uid,ownerUsername:currentProfile?.username||"Member",memberUids:[user.uid],mode,durationSeconds,targetEndAt,status:"waiting",createdAt:serverTimestamp(),startedAt:null,endedAt:null};
         await setDoc(roomRef,room);
         const inviteWrites=selected.map(friendUid=>{const friend=studyFriendsCache.find(f=>f.uid===friendUid);return setDoc(doc(db,"studyRoomInvites",`${roomRef.id}_${friendUid}`),{roomId:roomRef.id,roomName:name,mode,senderUid:user.uid,senderUsername:currentProfile?.username||"Member",recipientUid:friendUid,status:"pending",createdAt:serverTimestamp()});});
         await Promise.all(inviteWrites);
@@ -4731,6 +4731,36 @@ function closeActiveStudyRoom(){
     if (panel) panel.hidden = true;
 }
 
+function studyRoomParticipantStartMillis(room, uid, inviteData = null) {
+    const roomStartedAt = studyRoomTimestampMillis(room?.startedAt);
+    if (!roomStartedAt) return 0;
+
+    const originalCreatorUid = room?.createdByUid || room?.ownerUid;
+    if (uid === originalCreatorUid) return roomStartedAt;
+
+    const joinedAt = studyRoomTimestampMillis(inviteData?.respondedAt);
+    return joinedAt > roomStartedAt ? joinedAt : roomStartedAt;
+}
+
+function studyRoomParticipantDurationSeconds(room, uid, inviteData, endMillis) {
+    const roomStartedAt = studyRoomTimestampMillis(room?.startedAt);
+    const participantStartedAt = studyRoomParticipantStartMillis(room, uid, inviteData);
+    if (!roomStartedAt || !participantStartedAt || !Number.isFinite(endMillis)) return 0;
+
+    let effectiveEndMillis = endMillis;
+    if (room.mode === "countdown") {
+        effectiveEndMillis = Math.min(
+            effectiveEndMillis,
+            roomStartedAt + Math.max(0, Number(room.durationSeconds) || 0) * 1000
+        );
+    } else if (room.mode === "until") {
+        const targetEnd = studyRoomTimestampMillis(room.targetEndAt);
+        if (targetEnd > 0) effectiveEndMillis = Math.min(effectiveEndMillis, targetEnd);
+    }
+
+    return Math.max(0, Math.floor((effectiveEndMillis - participantStartedAt) / 1000));
+}
+
 async function saveStudyRoomCompletion(roomId) {
     const uid = auth.currentUser?.uid;
     if (!uid) return;
@@ -4744,12 +4774,28 @@ async function saveStudyRoomCompletion(roomId) {
         if (!roomSnapshot.exists() || completionSnapshot.exists()) return;
         const room = roomSnapshot.data();
         if (room.status !== "completed" || !(room.memberUids || []).includes(uid)) return;
+
+        let inviteData = null;
+        if (uid !== (room.createdByUid || room.ownerUid)) {
+            const inviteSnapshot = await transaction.get(
+                doc(db, "studyRoomInvites", `${roomId}_${uid}`)
+            );
+            if (inviteSnapshot.exists()) inviteData = inviteSnapshot.data();
+        }
+
+        const endedAtMillis = studyRoomTimestampMillis(room.endedAt);
+        const participantStartedAtMillis = studyRoomParticipantStartMillis(room, uid, inviteData);
+        const durationSeconds = studyRoomParticipantDurationSeconds(
+            room, uid, inviteData, endedAtMillis
+        );
+        if (!participantStartedAtMillis || durationSeconds <= 0) return;
+
         transaction.set(completionRef, {
             roomId,
             uid,
-            durationSeconds: room.finalSeconds,
+            durationSeconds,
             mode: room.mode,
-            startedAt: room.startedAt,
+            startedAt: Timestamp.fromMillis(participantStartedAtMillis),
             endedAt: room.endedAt,
             completedAt: room.endedAt
         });
@@ -4816,8 +4862,15 @@ async function leaveStudyRoomTransaction(roomId) {
             );
         }
 
+        let inviteData = null;
         if (room.status === "active") {
             completionSnapshot = await transaction.get(completionRef);
+            if (uid !== (room.createdByUid || room.ownerUid)) {
+                const inviteSnapshot = await transaction.get(
+                    doc(db, "studyRoomInvites", `${roomId}_${uid}`)
+                );
+                if (inviteSnapshot.exists()) inviteData = inviteSnapshot.data();
+            }
         }
 
         const revision =
@@ -4894,34 +4947,12 @@ async function leaveStudyRoomTransaction(roomId) {
             room.status === "active" &&
             !completionSnapshot?.exists()
         ) {
-            const startedMillis = room.startedAt.toMillis();
-            const nowMillis = Date.now();
-
-            let effectiveEndMillis = nowMillis;
-
-            if (room.mode === "countdown") {
-                effectiveEndMillis = Math.min(
-                    effectiveEndMillis,
-                    startedMillis +
-                        (Number(room.durationSeconds) || 0) * 1000
-                );
-
-            } else if (
-                room.mode === "until" &&
-                room.targetEndAt &&
-                typeof room.targetEndAt.toMillis === "function"
-            ) {
-                effectiveEndMillis = Math.min(
-                    effectiveEndMillis,
-                    room.targetEndAt.toMillis()
-                );
-            }
-
-            const durationSeconds = Math.max(
-                0,
-                Math.floor(
-                    (effectiveEndMillis - startedMillis) / 1000
-                )
+            const endedAtMillis = Date.now();
+            const participantStartedAtMillis = studyRoomParticipantStartMillis(
+                room, uid, inviteData
+            );
+            const durationSeconds = studyRoomParticipantDurationSeconds(
+                room, uid, inviteData, endedAtMillis
             );
 
             if (durationSeconds > 0) {
@@ -4930,7 +4961,7 @@ async function leaveStudyRoomTransaction(roomId) {
                     uid,
                     durationSeconds,
                     mode: room.mode,
-                    startedAt: room.startedAt,
+                    startedAt: Timestamp.fromMillis(participantStartedAtMillis),
                     endedAt: serverTimestamp(),
                     completedAt: serverTimestamp()
                 });
@@ -4966,7 +4997,16 @@ async function kickStudyRoomParticipantTransaction(roomId, targetUid) {
             throw new Error("Choose a current participant to remove.");
         }
         let completionSnapshot = null;
-        if (room.status === "active") completionSnapshot = await transaction.get(completionRef);
+        let inviteData = null;
+        if (room.status === "active") {
+            completionSnapshot = await transaction.get(completionRef);
+            if (targetUid !== (room.createdByUid || room.ownerUid)) {
+                const inviteSnapshot = await transaction.get(
+                    doc(db, "studyRoomInvites", `${roomId}_${targetUid}`)
+                );
+                if (inviteSnapshot.exists()) inviteData = inviteSnapshot.data();
+            }
+        }
         const revision = (Number(room.participantEventRevision) || 0) + 1;
         const event = { uid: targetUid, actorUid, action: "kicked", revision, createdAt: serverTimestamp() };
         transaction.update(roomRef, {
@@ -4984,15 +5024,23 @@ async function kickStudyRoomParticipantTransaction(roomId, targetUid) {
         });
         if (room.status === "active" && !completionSnapshot.exists()) {
             const endedAt = serverTimestamp();
-            transaction.set(completionRef, {
-                roomId,
-                uid: targetUid,
-                durationSeconds: studyRoomElapsedSeconds(room, Date.now()),
-                mode: room.mode,
-                startedAt: room.startedAt,
-                endedAt,
-                completedAt: endedAt
-            });
+            const participantStartedAtMillis = studyRoomParticipantStartMillis(
+                room, targetUid, inviteData
+            );
+            const durationSeconds = studyRoomParticipantDurationSeconds(
+                room, targetUid, inviteData, Date.now()
+            );
+            if (participantStartedAtMillis && durationSeconds > 0) {
+                transaction.set(completionRef, {
+                    roomId,
+                    uid: targetUid,
+                    durationSeconds,
+                    mode: room.mode,
+                    startedAt: Timestamp.fromMillis(participantStartedAtMillis),
+                    endedAt,
+                    completedAt: endedAt
+                });
+            }
         }
     });
 }
