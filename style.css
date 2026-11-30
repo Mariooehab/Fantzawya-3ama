@@ -4829,240 +4829,12 @@ input:focus {
     }
 }
 
-/* Fantzawya AI assistant */
-/* Floating AI robot + centered chat dialog */
-.fai-launcher {
-    position: fixed;
-    left: 14px;
-    right: auto;
-    top: 50%;
-    bottom: auto;
-    transform: translateY(-50%);
-    z-index: 9995;
-    width: 58px;
-    height: 58px;
-    display: grid;
-    place-items: center;
-    border: 1px solid rgba(210, 190, 255, .65);
-    border-radius: 50%;
-    padding: 0;
-    background: linear-gradient(145deg, #9668ff, #5030ad);
-    color: #fff;
-    font-size: 27px;
-    line-height: 1;
-    box-shadow: 0 8px 28px #0008, 0 0 0 4px #8154e833;
-    cursor: pointer;
-    touch-action: manipulation
-}
-
-.fai-launcher:active {
-    transform: translateY(-50%) scale(.94)
-}
-
-.fai-panel {
-    position: fixed;
-    left: 50%;
-    top: 50%;
-    right: auto;
-    bottom: auto;
-    transform: translate(-50%, -50%);
-    width: min(440px, calc(100vw - 28px));
-    height: min(680px, calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
-    max-height: calc(100dvh - 24px);
-    z-index: 9997;
-    background: #111326;
-    border: 1px solid rgba(172, 143, 255, .38);
-    border-radius: 20px;
-    box-shadow: 0 24px 90px #000c;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    color: #f6f3ff
-}
-
-.fai-panel[hidden] {
-    display: none
-}
-
-body.fai-open:before {
-    content: "";
-    position: fixed;
-    inset: 0;
-    background: rgba(5, 5, 15, .64);
-    backdrop-filter: blur(3px);
-    z-index: 9996
-}
-
-.fai-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 15px 17px;
-    background: linear-gradient(120deg, #39266d, #211b42);
-    border-bottom: 1px solid #ffffff18;
-    flex-shrink: 0
-}
-
-.fai-header div {
-    display: flex;
-    flex-direction: column;
-    gap: 3px
-}
-
-.fai-header small,
-.fai-disclaimer {
-    color: #b9b4ce;
-    font-size: 11px
-}
-
-.fai-header button {
-    border: 0;
-    background: #ffffff18;
-    color: white;
-    border-radius: 9px;
-    width: 38px;
-    height: 38px;
-    font-size: 25px;
-    cursor: pointer
-}
-
-.fai-suggestions {
-    display: flex;
-    gap: 7px;
-    padding: 10px;
-    overflow-x: auto;
-    flex-shrink: 0
-}
-
-.fai-suggestions button {
-    white-space: nowrap;
-    border: 1px solid #8b72d866;
-    background: #282342;
-    color: #e8ddff;
-    border-radius: 999px;
-    padding: 7px 10px;
-    font-size: 11px;
-    cursor: pointer
-}
-
-.fai-messages {
-    padding: 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    overflow-y: auto;
-    flex: 1;
-    min-height: 0;
-    overscroll-behavior: contain
-}
-
-.fai-message {
-    max-width: 90%;
-    padding: 10px 12px;
-    border-radius: 13px;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    font-size: 13px;
-    line-height: 1.6
-}
-
-.fai-message.assistant {
-    align-self: flex-start;
-    background: #25233d;
-    border: 1px solid #ffffff12
-}
-
-.fai-message.user {
-    align-self: flex-end;
-    background: #6245b6;
-    color: #fff
-}
-
-.fai-message.pending {
-    opacity: .7;
-    font-style: italic
-}
-
-.fai-compose {
-    display: flex;
-    gap: 8px;
-    padding: 10px;
-    border-top: 1px solid #ffffff18;
-    flex-shrink: 0
-}
-
-.fai-compose textarea {
-    resize: none;
-    min-width: 0;
-    flex: 1;
-    background: #1d1c31;
-    color: #fff;
-    border: 1px solid #514675;
-    border-radius: 12px;
-    padding: 10px;
-    font: inherit;
-    font-size: 13px;
-    outline: none
-}
-
-.fai-compose button {
-    border: 0;
-    border-radius: 11px;
-    background: #8a63ed;
-    color: #fff;
-    padding: 0 14px;
-    font-weight: 800;
-    cursor: pointer
-}
-
-.fai-compose button:disabled {
-    opacity: .5;
-    cursor: wait
-}
-
-.fai-disclaimer {
-    padding: 0 12px 10px;
-    display: block;
-    text-align: center;
-    flex-shrink: 0
-}
-
-@media(max-width:600px) {
-    .fai-launcher {
-        left: 10px;
-        right: auto;
-        top: 50%;
-        bottom: auto;
-        transform: translateY(-50%);
-        width: 56px;
-        height: 56px;
-        font-size: 26px
-    }
-
-    .fai-panel {
-        width: calc(100vw - 24px);
-        height: min(min(680px, 82dvh), calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
-        max-height: calc(100dvh - 24px);
-        border-radius: 18px
-    }
-
-    .fai-compose {
-        padding: 8px
-    }
-
-    .fai-suggestions {
-        padding: 8px
-    }
-}
-
-
 /* ===== Tablet and mobile responsive fixes ===== */
 /* =========================================
    FANTZAWYA — TABLET RESPONSIVE FIX
    Add this block at the VERY END of style.css
 ========================================= */
 
-/* Tablets: sidebar + main layout + AI assistant */
 @media screen and (min-width: 761px) and (max-width: 1100px) {
     /* Sidebar scrolling is handled by the shared layout rules above. */
 
@@ -5078,71 +4850,21 @@ body.fai-open:before {
         gap: 16px !important;
     }
 
-    /* AI launcher: keep it outside the sidebar */
-    .fai-launcher {
-        position: fixed !important;
-        left: 232px !important;
-        right: auto !important;
-        top: 50% !important;
-        bottom: auto !important;
-        transform: translateY(-50%) !important;
-        width: 54px !important;
-        height: 54px !important;
-        z-index: 9995 !important;
-        touch-action: manipulation;
-        -webkit-tap-highlight-color: transparent;
-    }
 
-    .fai-launcher:active {
-        transform: translateY(-50%) scale(.94) !important;
-    }
 
-    /* AI chat: fit the available tablet height and width */
-    .fai-panel {
-        position: fixed !important;
-        left: 50% !important;
-        top: 50% !important;
-        right: auto !important;
-        bottom: auto !important;
-        transform: translate(-50%, -50%) !important;
-        width: min(480px, calc(100vw - 250px)) !important;
-        height: min(720px, calc(100dvh - 32px)) !important;
-        max-height: calc(100dvh - 32px) !important;
-        min-height: 320px !important;
-        z-index: 9997 !important;
-        display: flex;
-        flex-direction: column;
-        overflow: hidden !important;
-        padding: 0 !important;
-        box-sizing: border-box !important;
-        overscroll-behavior: contain;
-    }
 
-    .fai-panel[hidden] {
-        display: none !important;
-    }
 
-    .fai-messages {
-        flex: 1 1 auto !important;
-        min-height: 0 !important;
-        overflow-y: auto !important;
-        -webkit-overflow-scrolling: touch;
-    }
 
-    .fai-compose textarea {
-        min-width: 0 !important;
-        font-size: 16px !important;
-    }
 
-    .fai-header button,
-    .fai-compose button,
-    .fai-suggestions button {
-        touch-action: manipulation;
-        -webkit-tap-highlight-color: transparent;
-    }
+
+
+
+
+
+
+
 }
 
-/* Narrow tablets / portrait tablets */
 @media screen and (min-width: 761px) and (max-width: 900px) {
     .sidebar {
         width: 195px !important;
@@ -5158,18 +4880,11 @@ body.fai-open:before {
         grid-template-columns: minmax(0, 1fr) !important;
     }
 
-    .fai-launcher {
-        left: 204px !important;
-        width: 50px !important;
-        height: 50px !important;
-    }
 
-    .fai-panel {
-        width: min(440px, calc(100vw - 220px)) !important;
-    }
+
+
 }
 
-/* Mobile: make sure the mobile dropdown and full-width AI menu item work */
 @media screen and (max-width: 760px) {
     .sidebar {
         display: none !important;
@@ -5194,69 +4909,31 @@ body.fai-open:before {
         display: grid !important;
     }
 
-    .mobile-nav-menu .fai-nav-link {
-        grid-column: 1 / -1 !important;
-        width: 100% !important;
-        min-width: 0 !important;
-        min-height: 58px !important;
-        display: flex !important;
-        align-items: center !important;
-        justify-content: flex-start !important;
-        box-sizing: border-box !important;
-    }
 
-    .fai-panel {
-        width: calc(100vw - 24px) !important;
-        height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important;
-        max-height: calc(100dvh - 24px) !important;
-    }
+
+
 }
 
 /* Very short screens: preserve usable chat controls */
 @media screen and (max-height: 520px) {
-    .fai-panel {
-        height: calc(100dvh - 16px) !important;
-        max-height: calc(100dvh - 16px) !important;
-    }
 
-    .fai-header {
-        padding: 8px 12px !important;
-    }
 
-    .fai-suggestions {
-        padding: 6px 8px !important;
-    }
 
-    .fai-disclaimer {
-        padding-bottom: 5px !important;
-    }
+
+
+
+
 }
 
 
-/* Fantzawya AI launchers */
-.fai-desktop-link {
-    width: calc(100% - 24px);
-    margin: 8px 12px 12px;
-    text-align: left;
-    border: 1px solid rgba(167, 139, 250, .28);
-    background: rgba(139, 92, 246, .12);
-    color: #e8ddff;
-}
 
-.fai-desktop-link:hover {
-    background: rgba(139, 92, 246, .22);
-}
 
-.fai-nav-link {
-    border: 1px solid rgba(167, 139, 250, .28) !important;
-    background: rgba(139, 92, 246, .15) !important;
-    color: #e8ddff !important;
-}
+
+
+
 
 @media (max-width: 760px) {
-    .fai-desktop-link {
-        display: none !important;
-    }
+
 }
 
 /* =========================================================
@@ -6633,69 +6310,21 @@ body.fai-open:before {
     }
 }
 
-/* AI Button inside Mobile Navigation */
-.mobile-nav-menu .fai-nav-link {
-    grid-column: 1 / -1 !important;
-    width: 100% !important;
-    min-height: 58px;
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    border: 1px solid rgba(0, 184, 212, 0.35);
-    border-radius: 12px;
-    background: linear-gradient(135deg,
-            rgba(0, 184, 212, 0.16),
-            rgba(120, 75, 255, 0.16));
-    color: #fff;
-    cursor: pointer;
-}
 
-.mobile-nav-menu .fai-nav-link span {
-    font-size: 21px;
-    color: #00d9ff;
-}
 
-.mobile-nav-menu .fai-nav-link small {
-    font-size: 14px;
-    font-weight: 800;
-    letter-spacing: 1.5px;
-}
 
-.mobile-nav-menu .fai-nav-link:hover {
-    background: linear-gradient(135deg,
-            rgba(0, 184, 212, 0.28),
-            rgba(120, 75, 255, 0.28));
-    border-color: #00b8d4;
-}
 
-.fai-desktop-link {
-    width: 100%;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    text-align: left;
-    cursor: pointer;
-    font: inherit;
-}
 
-.fai-desktop-link:hover {
-    background: rgba(0, 184, 212, 0.12);
-    color: #00d9ff;
-}
 
-.mobile-nav-menu .fai-nav-link {
-    justify-content: center !important;
-    align-items: center !important;
-    text-align: center !important;
-}
 
-.mobile-nav-menu .fai-nav-link span,
-.mobile-nav-menu .fai-nav-link small {
-    text-align: center !important;
-    margin: 0 !important;
-}
+
+
+
+
+
+
+
+
 
 .prayer-nav-link[hidden] {
     display: none !important;
