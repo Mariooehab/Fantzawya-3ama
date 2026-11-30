@@ -7027,3 +7027,58 @@ body.fai-open:before {
 .league-invite-picker-option { display:flex; align-items:center; gap:10px; padding:11px 13px; border:1px solid var(--border-color,rgba(255,255,255,.12)); border-radius:12px; cursor:pointer; }
 .league-invite-picker-option input { accent-color:var(--accent,#9b7cff); width:17px; height:17px; }
 .league-invite-picker-send { width:100%; }
+
+
+/* Invite additional friends from an existing Study Session */
+.study-room-invite-panel {
+    margin: 14px 0;
+    padding: 16px;
+    border: 1px solid rgba(145, 112, 255, .22);
+    border-radius: 16px;
+    background: linear-gradient(145deg, rgba(31, 26, 58, .72), rgba(15, 17, 36, .78));
+}
+.study-room-invite-copy h5 {
+    margin: 5px 0;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 900;
+    letter-spacing: 1px;
+}
+.study-room-invite-copy p {
+    margin: 0 0 12px;
+    color: var(--muted);
+    font-size: 11px;
+}
+.study-room-invite-controls {
+    display: flex;
+    align-items: stretch;
+    gap: 10px;
+}
+.study-room-invite-controls select {
+    flex: 1;
+    min-width: 0;
+    min-height: 92px;
+    padding: 9px;
+    border: 1px solid rgba(145, 112, 255, .25);
+    border-radius: 11px;
+    background: rgba(8, 8, 20, .75);
+    color: var(--text);
+}
+.study-room-invite-controls select option {
+    padding: 5px;
+}
+.study-room-invite-controls .community-action-btn {
+    align-self: center;
+    white-space: nowrap;
+}
+#studyRoomInviteStatus:empty {
+    display: none;
+}
+@media(max-width:520px) {
+    .study-room-invite-controls {
+        flex-direction: column;
+    }
+    .study-room-invite-controls .community-action-btn {
+        width: 100%;
+    }
+}
