@@ -3207,6 +3207,11 @@ input:focus {
     background: rgba(65, 145, 255, .12) !important
 }
 
+.admin-tag.owner-tag-large {
+    display: inline-flex;
+    margin: 8px 0 0 6px;
+}
+
 .owner-avatar {
     position: relative;
     outline: 2px solid rgba(245, 197, 66, .9);
