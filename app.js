@@ -5503,21 +5503,13 @@ function stopStudyLeaderboardUpdates() {
     studyLeaderboardRefreshTimer = null;
 }
 
+// The global leaderboard is loaded on sign-in and after the current user's
+// own session finishes. Do not subscribe to entire activity collections here:
+// every document change would fan out a full leaderboard reload to every client.
 function initStudyLeaderboardUpdates(uid) {
     if (auth.currentUser?.uid !== uid) return;
-    if (studyLeaderboardUid === uid && studyLeaderboardUnsubscribers.length) return;
     stopStudyLeaderboardUpdates();
     studyLeaderboardUid = uid;
-    const refresh = () => {
-        if (studyLeaderboardRefreshTimer) clearTimeout(studyLeaderboardRefreshTimer);
-        studyLeaderboardRefreshTimer = setTimeout(() => {
-            if (auth.currentUser?.uid === uid) loadWeeklyLeaderboard(uid);
-        }, 150);
-    };
-    studyLeaderboardUnsubscribers = [
-        onSnapshot(collection(db, "studySessions"), refresh, error => console.error("Leaderboard timer updates failed:", error)),
-        onSnapshot(collection(db, "studyRoomCompletions"), refresh, error => console.error("Leaderboard Study Session updates failed:", error))
-    ];
 }
 
 
