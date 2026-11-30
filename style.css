@@ -985,9 +985,9 @@ input:focus {
 
 .timer-mode-switch {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 10px;
-    max-width: 520px;
+    max-width: 720px;
     margin: 22px auto 18px;
 }
 
@@ -6932,3 +6932,50 @@ body.fai-open:before {
 
 
 }
+
+/* Study League member-management controls */
+#page-league .league-management-heading {
+    display: flex; flex-direction: column; gap: 5px;
+    padding: 13px 14px; margin: 8px 0 12px;
+    border: 1px solid rgba(167, 139, 250, .25); border-radius: 12px;
+    background: rgba(115, 83, 220, .09);
+}
+#page-league .league-management-heading strong,
+#page-league .league-members-title {
+    color: #e8ddff; font-size: 11px; font-weight: 900; letter-spacing: .8px;
+}
+#page-league .league-management-heading small { color: rgba(235, 230, 255, .68); font-size: 11px; line-height: 1.5; }
+#page-league .league-leave-btn { margin: 0 0 14px; }
+#page-league .league-members-title { display: block; margin: 4px 0 8px; }
+#page-league .league-member-row { align-items: center; gap: 10px; flex-wrap: wrap; }
+#page-league .league-member-name { min-width: 100px; flex: 1 1 130px; }
+#page-league .league-member-actions { display: flex; gap: 7px; flex-wrap: wrap; }
+#page-league .league-member-actions .mini-action { min-height: 34px; padding: 7px 10px; }
+#page-league .league-member-actions .danger-action { border-color: rgba(255, 90, 110, .4); color: #ff9aa8; }
+#page-league .league-member-actions .league-transfer-action { border-color: rgba(167, 139, 250, .4); color: #d8c5ff; }
+
+
+/* Study League ranking option and always-visible owner controls */
+#page-league .league-ranking-option { display:flex; align-items:flex-start; gap:11px; margin:14px 0 16px; padding:13px; border:1px solid rgba(167,139,250,.28); border-radius:12px; background:rgba(115,83,220,.08); cursor:pointer; }
+#page-league .league-ranking-option input { width:18px; height:18px; flex:0 0 auto; margin-top:2px; accent-color:#a78bfa; }
+#page-league .league-ranking-option span { display:flex; flex-direction:column; gap:5px; }
+#page-league .league-ranking-option strong { color:#eee8ff; font-size:12px; }
+#page-league .league-ranking-option small { color:rgba(235,230,255,.68); font-size:11px; line-height:1.5; }
+#page-league .league-owner-tools { display:flex; flex-direction:column; gap:9px; margin:10px 0 16px; padding:14px; border:1px solid rgba(167,139,250,.35); border-radius:13px; background:rgba(115,83,220,.1); }
+#page-league .league-owner-tools label { color:#e8ddff; font-size:11px; font-weight:900; letter-spacing:.6px; }
+#page-league .league-member-select { width:100%; min-height:42px; padding:9px 12px; color:inherit; background:rgba(15,13,30,.9); border:1px solid rgba(167,139,250,.35); border-radius:9px; }
+#page-league .league-owner-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+#page-league .league-owner-actions button { min-width:0; padding:10px 8px; font-size:10px; }
+#page-league .league-owner-actions .league-remove-action { border-color:rgba(255,90,110,.4); color:#ff9aa8; }
+#page-league .league-owner-actions .league-transfer-action { border-color:rgba(167,139,250,.5); color:#d8c5ff; }
+@media(max-width:520px){ #page-league .league-owner-actions { grid-template-columns:1fr; } }
+
+
+/* DIRECT LEAGUE INVITATIONS */
+.league-inbox-panel .panel-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.league-invite-row { align-items:center; }
+.league-invite-picker-card { max-width:480px; }
+.league-invite-picker-list { display:grid; gap:9px; max-height:42vh; overflow:auto; margin:16px 0; }
+.league-invite-picker-option { display:flex; align-items:center; gap:10px; padding:11px 13px; border:1px solid var(--border-color,rgba(255,255,255,.12)); border-radius:12px; cursor:pointer; }
+.league-invite-picker-option input { accent-color:var(--accent,#9b7cff); width:17px; height:17px; }
+.league-invite-picker-send { width:100%; }

@@ -1,0 +1,29 @@
+Fantzawya 3ama - Update Notes
+
+Study League
+- Members can leave a league.
+- If the owner leaves, ownership transfers to the first remaining member.
+- If the final owner leaves an empty league, the empty league is deleted.
+- Owners can remove members and transfer ownership to another current member.
+- Personal study sessions, study totals, and achievements are not deleted by league membership changes.
+
+Study Timer
+- Added UNTIL mode: choose a local date and time and count down to that exact deadline.
+- Existing COUNTDOWN and STOPWATCH modes remain available.
+
+Deployment
+- Publish the updated website files and deploy the updated Firestore Rules from firestore.rules.
+- The Android APK is not rebuilt by this website ZIP. Build and publish a new APK separately when an app-bundled Android release is required.
+
+Prayer Settings
+- Replaced the free-text city field with a selector for all 27 Egyptian governorates.
+- Each governorate maps to its main city for the AlAdhan prayer-time API, and saving a new selection refreshes the prayer schedule for that location.
+- Existing saved custom city values remain selectable as a legacy option until the user chooses an Egyptian governorate.
+
+Direct Invitations
+- Added a League Invitations inbox on the Study League page with JOIN and DECLINE actions.
+- Added SEND INVITE on an open League; it opens a friend picker and sends direct invitations to selected friends.
+- Friend profile League invitations now send a direct invitation instead of only copying the invite code.
+- Existing League invite-code joining and code-copy controls remain available.
+- Study Session invitations can now be accepted after the host starts the room; invited participants can join an active session while it is still running.
+- Firestore Rules now include leagueInvites and allow valid Study Session invitations and joins in waiting or active rooms.

@@ -1,9 +1,4 @@
 import { auth, db } from "./firebase.js";
-import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-functions.js";
-const functions = getFunctions(undefined, "us-central1");
-const manageStudyRoomCall = httpsCallable(functions, "manageStudyRoom");
-const createLeagueCall = httpsCallable(functions, "createLeague");
-const joinLeagueCall = httpsCallable(functions, "joinLeague");
 import {
     calculateStudyStatistics,
     formatStudyDate,
@@ -81,7 +76,6 @@ function showPage(pageName) {
     if (history.replaceState) history.replaceState(null, "", `#${selected}`);
     window.scrollTo({ top: 0, behavior: "smooth" });
     if (selected === "prayers") updatePrayerPage();
-    if (selected === "leaderboard" && auth.currentUser) loadWeeklyLeaderboard(auth.currentUser.uid);
 }
 document.querySelectorAll(".nav-link[data-page], .mobile-nav-link[data-page]").forEach(link => {
     link.addEventListener("click", event => {
@@ -98,6 +92,8 @@ window.addEventListener("hashchange", () => {
 
 const countdownModeBtn = document.getElementById("countdownModeBtn");
 const stopwatchModeBtn = document.getElementById("stopwatchModeBtn");
+const untilModeBtn = document.getElementById("untilModeBtn");
+const untilDateTimeInput = document.getElementById("untilDateTime");
 const timerSetup = document.getElementById("timerSetup");
 const timerHoursInput = document.getElementById("timerHours");
 const timerMinutesInput = document.getElementById("timerMinutes");
@@ -225,6 +221,35 @@ function closeAppPopup(result) {
     if (modal) { modal.hidden = true; modal.setAttribute("aria-hidden", "true"); }
     const resolve = appPopupResolver; appPopupResolver = null;
     if (resolve) resolve(Boolean(result));
+}
+
+// Remote update announcement: each signed-in user sees each version once per browser.
+async function checkForAppUpdateAnnouncement(user) {
+    if (!user || auth.currentUser?.uid !== user.uid) return;
+
+    try {
+        const updateSnapshot = await getDoc(doc(db, "appUpdates", "latest"));
+        if (!updateSnapshot.exists() || auth.currentUser?.uid !== user.uid) return;
+
+        const update = updateSnapshot.data();
+        const version = String(update.version || "").trim();
+        if (update.active !== true || !version) return;
+
+        const seenKey = `fantzawya_seen_update_${user.uid}_${version}`;
+        if (localStorage.getItem(seenKey) === "1") return;
+
+        // Save before opening so auth refreshes or repeated dashboard loads don't duplicate it.
+        localStorage.setItem(seenKey, "1");
+        const title = String(update.title || "New Fantzawya update").trim();
+        const message = String(update.message || "A new update is available.").trim();
+        await showAppPopup(`${message}\n\nVersion ${version}`, {
+            title,
+            okLabel: "GOT IT"
+        });
+    } catch (error) {
+        // Announcement failures must never block dashboard loading.
+        console.warn("Could not load the remote update announcement:", error);
+    }
 }
 
 document.getElementById("appMessageOk")?.addEventListener("click", () => closeAppPopup(true));
@@ -647,6 +672,7 @@ async function loadDashboard(user, fallbackUsername = "") {
     await runForCurrentUser("community features", async () => loadCommunityFeatures(user.uid));
     await runForCurrentUser("friends", async () => loadFriends(user.uid));
     await runForCurrentUser("study session restoration", async () => restoreStudySession(user.uid));
+    await runForCurrentUser("update announcement", async () => checkForAppUpdateAnnouncement(user));
     return true;
 }
 
@@ -1622,8 +1648,18 @@ function renderPrayerSettings() {
                 ? "Create private prayer reminders using your device's local time."
                 : "Choose a religion in your profile to configure prayer reminders.";
     }
-    document.getElementById("prayerCityInput").value = prayerSettings.city;
-    document.getElementById("prayerCountryInput").value = prayerSettings.country;
+    const citySelect = document.getElementById("prayerCityInput");
+    if (citySelect) {
+        const savedCity = prayerSettings.city;
+        if (![...citySelect.options].some(option => option.value === savedCity)) {
+            const legacyOption = document.createElement("option");
+            legacyOption.value = savedCity;
+            legacyOption.textContent = `${savedCity} (saved location)`;
+            citySelect.append(legacyOption);
+        }
+        citySelect.value = savedCity;
+    }
+    document.getElementById("prayerCountryInput").value = "Egypt";
     document.getElementById("muslimPrayerEnabled").checked = prayerSettings.enabled;
     renderPrayerTimes();
     renderChristianPrayerReminders();
@@ -1749,9 +1785,9 @@ async function saveMuslimPrayerSettings() {
     const uid = auth.currentUser?.uid;
     if (!uid || activePrayerReligion !== "muslim") return;
     const city = document.getElementById("prayerCityInput").value.trim();
-    const country = document.getElementById("prayerCountryInput").value.trim();
-    if (!city || !country || city.length > 80 || country.length > 80) {
-        setPrayerStatus("Enter a valid city and country (up to 80 characters each).", true);
+    const country = "Egypt";
+    if (!city || city.length > 80) {
+        setPrayerStatus("Choose a valid Egyptian governorate.", true);
         return;
     }
     const nextSettings = {
@@ -2470,7 +2506,7 @@ function ensureFriendProfileModal() {
     let modal = document.getElementById("friendProfileModal");
     if (modal) return modal;
     modal = document.createElement("div"); modal.id = "friendProfileModal"; modal.className = "friend-profile-modal"; modal.hidden = true;
-    modal.innerHTML = `<div class="friend-profile-backdrop" data-close-friend-profile></div><section class="friend-profile-card" role="dialog" aria-modal="true" aria-labelledby="friendProfileName"><button class="friend-profile-close" type="button" data-close-friend-profile aria-label="Close">×</button><div id="friendProfileCover" class="friend-profile-cover"></div><div id="friendProfileAvatar" class="friend-profile-avatar"></div><h3 id="friendProfileName">Friend</h3><p id="friendProfileUsername"></p><div id="friendProfileStats" class="friend-profile-stats"></div><p class="friend-profile-daily">Today: <strong id="friendProfileToday">0s</strong> · Last 7 days: <strong id="friendProfileWeek">0s</strong></p><section class="friend-profile-history"><h4>Study Sessions</h4><div id="friendProfileStudyHistory" class="study-session-history">Loading study history...</div></section><div class="friend-profile-actions"><button id="friendProfileFavorite" class="community-action-btn" type="button">☆ FAVORITE</button><button id="friendProfileRemove" class="mini-action danger-action" type="button">REMOVE FRIEND</button></div><div class="friend-profile-invite"><label for="friendInviteLeague">Invite to a league</label><select id="friendInviteLeague"><option value="">Loading your leagues...</option></select><button id="friendInviteCopy" class="community-action-btn" type="button">COPY INVITE CODE</button><p id="friendInviteStatus" class="community-note"></p></div></section>`;
+    modal.innerHTML = `<div class="friend-profile-backdrop" data-close-friend-profile></div><section class="friend-profile-card" role="dialog" aria-modal="true" aria-labelledby="friendProfileName"><button class="friend-profile-close" type="button" data-close-friend-profile aria-label="Close">×</button><div id="friendProfileCover" class="friend-profile-cover"></div><div id="friendProfileAvatar" class="friend-profile-avatar"></div><h3 id="friendProfileName">Friend</h3><p id="friendProfileUsername"></p><div id="friendProfileStats" class="friend-profile-stats"></div><p class="friend-profile-daily">Today: <strong id="friendProfileToday">0s</strong> · Last 7 days: <strong id="friendProfileWeek">0s</strong></p><section class="friend-profile-history"><h4>Study Sessions</h4><div id="friendProfileStudyHistory" class="study-session-history">Loading study history...</div></section><div class="friend-profile-actions"><button id="friendProfileFavorite" class="community-action-btn" type="button">☆ FAVORITE</button><button id="friendProfileRemove" class="mini-action danger-action" type="button">REMOVE FRIEND</button></div><div class="friend-profile-invite"><label for="friendInviteLeague">Invite to a league</label><select id="friendInviteLeague"><option value="">Loading your leagues...</option></select><button id="friendInviteCopy" class="community-action-btn" type="button">SEND LEAGUE INVITE</button><p id="friendInviteStatus" class="community-note"></p></div></section>`;
     document.body.append(modal);
     modal.addEventListener("click", event => { if (event.target.closest("[data-close-friend-profile]")) closeFriendProfileModal(); });
     return modal;
@@ -2505,16 +2541,21 @@ async function openFriendProfile(person, favorite) {
     const placeholder = document.createElement("option"); placeholder.value = ""; placeholder.textContent = "Choose a league"; select.append(placeholder);
     try {
         const snap = await getDocs(query(collection(db, "leagues"), where("memberUids", "array-contains", auth.currentUser.uid)));
-        snap.forEach(item => { const option = document.createElement("option"); option.value = item.id; option.textContent = item.data().name || "Study League"; option.dataset.code = item.data().inviteCode || ""; select.append(option); });
+        snap.forEach(item => { const option = document.createElement("option"); option.value = item.id; option.textContent = item.data().name || "Study League"; select.append(option); });
         if (snap.empty) placeholder.textContent = "Create a league first";
     } catch (error) { placeholder.textContent = "Could not load leagues"; }
-    document.getElementById("friendInviteStatus").textContent = "Share the invite code so your friend can join.";
+    document.getElementById("friendInviteStatus").textContent = "Choose a league and send a direct invitation.";
     document.getElementById("friendInviteCopy").onclick = async () => {
         const option = select.selectedOptions[0];
-        if (!option || !option.value) { document.getElementById("friendInviteStatus").textContent = "Choose a league first."; return; }
-        const code = option.dataset.code || "";
-        try { await navigator.clipboard.writeText(code); document.getElementById("friendInviteStatus").textContent = `Invite code ${code} copied. Send it to ${person.username}.`; }
-        catch { document.getElementById("friendInviteStatus").textContent = `Invite code: ${code}`; }
+        const status = document.getElementById("friendInviteStatus");
+        if (!option || !option.value) { status.textContent = "Choose a league first."; return; }
+        try {
+            await sendLeagueInvite(option.value, person.uid);
+            status.textContent = `Invitation sent to ${person.username || "your friend"}.`;
+        } catch (error) {
+            console.error("Could not send league invitation:", error);
+            status.textContent = `Could not send invitation (${error.code || error.message}).`;
+        }
     };
 }
 
@@ -2652,6 +2693,14 @@ function getCurrentBreakDurationMilliseconds(session) {
 
 function advanceManualTimer(session, now = Date.now()) {
     if (!session || session.status !== "running") return false;
+    if (session.mode === "until" && Number(session.untilEndAtMs) > 0 && now >= Number(session.untilEndAtMs)) {
+        session.phase = "study";
+        session.completedStudyMs = getStudyElapsedMilliseconds(session, now);
+        session.phaseElapsedBeforePauseMs = 0;
+        session.phaseStartedAtMs = null;
+        session.status = "completed";
+        return true;
+    }
 
     const phaseElapsedMs = getPhaseElapsedMilliseconds(session, now);
     if (session.phase === "break") {
@@ -2667,7 +2716,7 @@ function advanceManualTimer(session, now = Date.now()) {
 
     const completedStudyMs = Math.max(0, Number(session.completedStudyMs) || 0);
     const studyDurationMs = Math.max(1000, Number(session.studyDurationSeconds) * 1000);
-    if (session.mode === "countdown" && completedStudyMs + phaseElapsedMs >= studyDurationMs) {
+    if (["countdown", "until"].includes(session.mode) && completedStudyMs + phaseElapsedMs >= studyDurationMs) {
         session.completedStudyMs = studyDurationMs;
         session.phaseElapsedBeforePauseMs = 0;
         session.phaseStartedAtMs = null;
@@ -2722,7 +2771,7 @@ function addMinutesToSession(session, minutes) {
     }
 
     const addedSeconds = minutes * 60;
-    if (session.phase === "study" && session.mode === "countdown") {
+    if (session.phase === "study" && ["countdown", "until"].includes(session.mode)) {
         const newDurationSeconds = Number(session.studyDurationSeconds) + addedSeconds;
         if (newDurationSeconds > 86400) throw new Error("Countdown study time cannot exceed 24 hours.");
         session.studyDurationSeconds = newDurationSeconds;
@@ -2755,33 +2804,36 @@ function saveLocalSession() {
 }
 
 function setTimerMode(mode) {
-    if (prayerReminderIsPending()) {
-        setTimerMessage("Confirm the prayer reminder before changing timer modes.", true);
-        return;
-    }
-    if (activeSession) {
-        setTimerMessage("Finish or reset the current session before switching modes.", true);
-        return;
-    }
-
+    if (prayerReminderIsPending()) { setTimerMessage("Confirm the prayer reminder before changing timer modes.", true); return; }
+    if (activeSession) { setTimerMessage("Finish or reset the current session before switching modes.", true); return; }
     timerMode = mode;
     const isCountdown = mode === "countdown";
+    const isUntil = mode === "until";
     countdownModeBtn.classList.toggle("active", isCountdown);
-    stopwatchModeBtn.classList.toggle("active", !isCountdown);
+    stopwatchModeBtn.classList.toggle("active", mode === "stopwatch");
+    untilModeBtn?.classList.toggle("active", isUntil);
     timerSetup.hidden = false;
-    timerModeCaption.textContent = `${isCountdown ? "COUNTDOWN" : "STOPWATCH"} • STUDY`;
+    document.getElementById("timerDurationSettings").hidden = isUntil || mode === "stopwatch";
+    document.getElementById("timerUntilSettings").hidden = !isUntil;
+    timerModeCaption.textContent = `${isCountdown ? "COUNTDOWN" : isUntil ? "UNTIL" : "STOPWATCH"} • STUDY`;
     studyTimerSection.classList.remove("is-break");
-
     let modeError = null;
     try {
-        timerDisplay.textContent = isCountdown ? formatDuration(getSelectedCountdownSeconds()) : "00:00:00";
-    } catch (error) {
-        timerDisplay.textContent = "00:00:00";
-        modeError = error;
-    }
+        timerDisplay.textContent = isCountdown ? formatDuration(getSelectedCountdownSeconds()) : isUntil ? formatDuration(getSelectedUntilSeconds()) : "00:00:00";
+    } catch (error) { timerDisplay.textContent = "00:00:00"; modeError = error; }
     timerState.textContent = "READY TO FOCUS";
-    setTimerMessage(modeError?.message || (isCountdown ? "Set your duration and start studying." : "Start the stopwatch whenever you're ready."), Boolean(modeError));
+    setTimerMessage(modeError?.message || (isCountdown ? "Set your duration and start studying." : isUntil ? "Choose the exact date and time you want to study until." : "Start the stopwatch whenever you're ready."), Boolean(modeError));
     timerProgress.style.setProperty("--progress", "0%");
+}
+
+function getSelectedUntilSeconds() {
+    const value = untilDateTimeInput?.value;
+    const target = value ? new Date(value).getTime() : NaN;
+    const seconds = Math.ceil((target - Date.now()) / 1000);
+    if (!Number.isFinite(target) || !Number.isFinite(seconds) || seconds < 1 || seconds > 366 * 86400) {
+        throw new Error("Choose a future date and time (within one year).");
+    }
+    return seconds;
 }
 
 function getSelectedCountdownSeconds() {
@@ -2827,7 +2879,7 @@ function getSelectedBreakIntervalSeconds() {
 
 function getTimerSettings() {
     return {
-        studyDurationSeconds: getSelectedCountdownSeconds(),
+        studyDurationSeconds: timerMode === "until" ? getSelectedUntilSeconds() : getSelectedCountdownSeconds(),
         breakIntervalSeconds: getSelectedBreakIntervalSeconds(),
         breakDurationSeconds: getSelectedBreakSeconds()
     };
@@ -2892,12 +2944,12 @@ function applyTimerSettings() {
         activeSession.studyDurationSeconds = settings.studyDurationSeconds;
         activeSession.breakIntervalSeconds = settings.breakIntervalSeconds;
         activeSession.breakDurationSeconds = settings.breakDurationSeconds;
-        if (activeSession.mode === "countdown") activeSession.plannedSeconds = settings.studyDurationSeconds;
+        if (["countdown", "until"].includes(activeSession.mode)) activeSession.plannedSeconds = settings.studyDurationSeconds;
         if (activeSession.status === "running" && activeSession.phase === "study" &&
             !activeSession.breakDue && getStudySinceBreakMilliseconds(activeSession, now) >= settings.breakIntervalSeconds * 1000) {
             activeSession.breakDue = true;
         }
-        if (activeSession.mode === "countdown" && studyElapsedMs >= settings.studyDurationSeconds * 1000 &&
+        if (["countdown", "until"].includes(activeSession.mode) && studyElapsedMs >= settings.studyDurationSeconds * 1000 &&
             !["completed", "saving"].includes(activeSession.status)) {
             activeSession.completedStudyMs = Math.max(Number(activeSession.completedStudyMs) || 0, studyElapsedMs);
             activeSession.phase = "study";
@@ -2933,8 +2985,8 @@ function applyTimerSettings() {
             setTimerMessage("Timer settings saved.");
         }
     } else {
-        timerModeCaption.textContent = `${timerMode === "countdown" ? "COUNTDOWN" : "STOPWATCH"} • STUDY`;
-        if (timerMode === "countdown") timerDisplay.textContent = formatDuration(settings.studyDurationSeconds);
+        timerModeCaption.textContent = `${timerMode === "until" ? "UNTIL" : timerMode === "countdown" ? "COUNTDOWN" : "STOPWATCH"} • STUDY`;
+        if (["countdown", "until"].includes(timerMode)) timerDisplay.textContent = formatDuration(settings.studyDurationSeconds);
     }
 
     saveTimerSettings();
@@ -2976,6 +3028,8 @@ function updateTimerDisplay() {
 
     if (activeSession.phase === "break") {
         timerDisplay.textContent = formatDuration(remainingBreakSeconds);
+    } else if (activeSession.mode === "until") {
+        timerDisplay.textContent = formatDuration(Math.max(0, (Number(activeSession.untilEndAtMs) - Date.now()) / 1000));
     } else if (activeSession.mode === "countdown") {
         timerDisplay.textContent = formatDuration(remainingStudySeconds);
     } else {
@@ -2984,18 +3038,18 @@ function updateTimerDisplay() {
 
     const progressMs = activeSession.phase === "break"
         ? phaseElapsedMs
-        : activeSession.mode === "countdown"
+        : ["countdown", "until"].includes(activeSession.mode)
             ? getStudyElapsedMilliseconds(activeSession)
             : getStudySinceBreakMilliseconds(activeSession);
     const progressDurationMs = activeSession.phase === "break"
         ? phaseDurationMs
-        : activeSession.mode === "countdown"
+        : ["countdown", "until"].includes(activeSession.mode)
             ? Number(activeSession.studyDurationSeconds) * 1000
             : Number(activeSession.breakIntervalSeconds) * 1000;
     timerProgress.style.setProperty("--progress", `${Math.min(100, progressMs / progressDurationMs * 100)}%`);
     timerModeCaption.textContent = activeSession.phase === "break"
         ? "BREAK • STUDY TIME EXCLUDED"
-        : `${activeSession.mode === "countdown" ? "COUNTDOWN" : "STOPWATCH"} • STUDY`;
+        : `${activeSession.mode === "until" ? "UNTIL" : activeSession.mode === "countdown" ? "COUNTDOWN" : "STOPWATCH"} • STUDY`;
     if (activeSession.status === "paused") {
         timerState.textContent = `SESSION PAUSED • ${activeSession.phase.toUpperCase()}`;
     } else if (activeSession.status === "break-finished") {
@@ -3018,7 +3072,7 @@ function renderTimerControls() {
     const isRunning = activeSession?.status === "running";
     const canAdjustTime = hasSession &&
         ["running", "paused"].includes(activeSession.status) &&
-        (activeSession.phase === "break" || (activeSession.phase === "study" && activeSession.mode === "countdown"));
+        (activeSession.phase === "break" || (activeSession.phase === "study" && ["countdown", "until"].includes(activeSession.mode)));
 
     timerStartBtn.hidden = hasSession;
     timerPauseBtn.hidden = !isRunning;
@@ -3042,6 +3096,8 @@ function renderTimerControls() {
 
     countdownModeBtn.disabled = hasSession || prayerPendingActive;
     stopwatchModeBtn.disabled = hasSession || prayerPendingActive;
+    if (untilModeBtn) untilModeBtn.disabled = hasSession || prayerPendingActive;
+    if (untilDateTimeInput) untilDateTimeInput.disabled = isSaving || prayerPendingActive;
     timerHoursInput.disabled = isSaving || prayerPendingActive;
     timerMinutesInput.disabled = isSaving || prayerPendingActive;
     timerSecondsInput.disabled = isSaving || prayerPendingActive;
@@ -3087,7 +3143,8 @@ async function startStudySession() {
         return;
     }
 
-    const plannedSeconds = timerMode === "countdown" ? settings.studyDurationSeconds : 0;
+    const plannedSeconds = ["countdown", "until"].includes(timerMode) ? settings.studyDurationSeconds : 0;
+    const untilEndAtMs = timerMode === "until" ? new Date(untilDateTimeInput.value).getTime() : null;
     startingSession = true;
     timerStartBtn.disabled = true;
     timerStartBtn.textContent = "STARTING...";
@@ -3112,6 +3169,7 @@ async function startStudySession() {
             id: sessionRef.id,
             mode: timerMode,
             plannedSeconds,
+            untilEndAtMs,
             studyDurationSeconds: settings.studyDurationSeconds,
             breakIntervalSeconds: settings.breakIntervalSeconds,
             breakDurationSeconds: settings.breakDurationSeconds,
@@ -3300,7 +3358,7 @@ async function finishStudySession() {
             endedAt: serverTimestamp(),
             status: "completed",
             durationSeconds: elapsedSeconds,
-            plannedSeconds: session.mode === "countdown" ? session.plannedSeconds : 0,
+            plannedSeconds: ["countdown", "until"].includes(session.mode) ? session.plannedSeconds : 0,
             pausedSeconds
         });
 
@@ -3320,6 +3378,9 @@ async function finishStudySession() {
         timerMode = "countdown";
         countdownModeBtn.classList.add("active");
         stopwatchModeBtn.classList.remove("active");
+        untilModeBtn?.classList.remove("active");
+        document.getElementById("timerDurationSettings").hidden = false;
+        document.getElementById("timerUntilSettings").hidden = true;
         timerSetup.hidden = false;
     } catch (error) {
         console.error("Could not finish study session:", error);
@@ -3373,7 +3434,7 @@ async function restoreStudySession(uid) {
 
     try {
         const saved = JSON.parse(raw);
-        if (!saved.id || !["countdown", "stopwatch"].includes(saved.mode)) {
+        if (!saved.id || !["countdown", "stopwatch", "until"].includes(saved.mode)) {
             throw new Error("Invalid saved session.");
         }
 
@@ -3394,7 +3455,7 @@ async function restoreStudySession(uid) {
             : actualNow;
         const hasManualTimerState = ["study", "break"].includes(saved.phase) &&
             Number.isInteger(Number(saved.studyDurationSeconds)) &&
-            Number(saved.studyDurationSeconds) >= 1 && Number(saved.studyDurationSeconds) <= 86400 &&
+            Number(saved.studyDurationSeconds) >= 1 && Number(saved.studyDurationSeconds) <= (saved.mode === "until" ? 366 * 86400 : 86400) &&
             Number.isInteger(Number(saved.breakIntervalSeconds)) &&
             Number(saved.breakIntervalSeconds) >= 60 && Number(saved.breakIntervalSeconds) <= 86400 &&
             Number(saved.breakIntervalSeconds) % 60 === 0 &&
@@ -3432,7 +3493,7 @@ async function restoreStudySession(uid) {
                 const oldFocusBlockSeconds = Math.max(1, Number(saved.studyDurationSeconds) || settings.studyDurationSeconds);
                 saved.phaseElapsedBeforePauseMs = oldPhaseElapsedMs;
                 saved.completedStudyMs = completedStudyMs;
-                saved.studyDurationSeconds = saved.mode === "countdown"
+                saved.studyDurationSeconds = ["countdown", "until"].includes(saved.mode)
                     ? Math.min(86400, Math.max(settings.studyDurationSeconds,
                         Math.ceil(completedStudyMs / 1000) + oldFocusBlockSeconds))
                     : settings.studyDurationSeconds;
@@ -3443,14 +3504,14 @@ async function restoreStudySession(uid) {
             } else {
                 saved.phase = "study";
                 saved.completedStudyMs = saved.mode === "stopwatch" ? legacyElapsedMs : 0;
-                saved.phaseElapsedBeforePauseMs = saved.mode === "countdown" ? legacyElapsedMs : 0;
-                saved.studyDurationSeconds = saved.mode === "countdown"
+                saved.phaseElapsedBeforePauseMs = ["countdown", "until"].includes(saved.mode) ? legacyElapsedMs : 0;
+                saved.studyDurationSeconds = ["countdown", "until"].includes(saved.mode)
                     ? Math.max(1, Math.min(86400, Number(saved.plannedSeconds) || settings.studyDurationSeconds))
                     : settings.studyDurationSeconds;
                 saved.studySinceBreakMs = saved.mode === "stopwatch" ? legacyElapsedMs : 0;
                 saved.phaseStartedAtMs = saved.status === "paused"
                     ? null
-                    : saved.mode === "countdown" ? now - legacyElapsedMs : now;
+                    : ["countdown", "until"].includes(saved.mode) ? now - legacyElapsedMs : now;
                 saved.breakDue = saved.studySinceBreakMs >= settings.breakIntervalSeconds * 1000;
             }
             saved.breakIntervalSeconds = settings.breakIntervalSeconds;
@@ -3459,7 +3520,7 @@ async function restoreStudySession(uid) {
             saved.pausedTotalMs = Math.max(0, Number(saved.pausedTotalMs) || 0);
             saved.pauseStartedAtMs = saved.status === "paused" ? saved.pauseStartedAtMs || now : null;
             saved.status = saved.status === "paused" ? "paused" : "running";
-            if (saved.mode === "countdown") saved.plannedSeconds = saved.studyDurationSeconds;
+            if (["countdown", "until"].includes(saved.mode)) saved.plannedSeconds = saved.studyDurationSeconds;
             setStudyDurationInputs(saved.studyDurationSeconds);
             setBreakIntervalInputs(saved.breakIntervalSeconds);
             timerBreakMinutesInput.value = String(saved.breakDurationSeconds / 60);
@@ -3486,12 +3547,15 @@ async function restoreStudySession(uid) {
         }
         timerMode = saved.mode;
         saveTimerSettings(uid, {
-            studyDurationSeconds: saved.studyDurationSeconds,
+            studyDurationSeconds: Math.min(86400, saved.studyDurationSeconds),
             breakIntervalSeconds: saved.breakIntervalSeconds,
             breakDurationSeconds: saved.breakDurationSeconds
         });
         countdownModeBtn.classList.toggle("active", timerMode === "countdown");
         stopwatchModeBtn.classList.toggle("active", timerMode === "stopwatch");
+        untilModeBtn?.classList.toggle("active", timerMode === "until");
+        document.getElementById("timerDurationSettings").hidden = timerMode !== "countdown";
+        document.getElementById("timerUntilSettings").hidden = timerMode !== "until";
         timerSetup.hidden = false;
 
         if (activeSession.status === "running") {
@@ -3847,6 +3911,11 @@ async function initStudyRooms(uid) {
         }
         snap.docs.sort((a, b) => (b.data().createdAt?.seconds || 0) - (a.data().createdAt?.seconds || 0)).forEach(item => {
             const data = item.data();
+            if (data.status === "completed" && (data.memberUids || []).includes(uid)) {
+                saveStudyRoomCompletion(item.id).catch(error => {
+                    console.error("Could not save Study Session completion:", error);
+                });
+            }
             const row = document.createElement("div");
             row.className = "study-room-row";
             row.dataset.studyStatus = data.status || "waiting";
@@ -3982,25 +4051,117 @@ async function createStudyRoom(){
 
 async function respondStudyInvite(inviteId, roomId, accept, button = null) {
     const originalText = button?.textContent;
-    if (button) { button.disabled = true; button.textContent = accept ? "JOINING..." : "DECLINING..."; }
+
+    if (accept && button) {
+        button.disabled = true;
+        button.textContent = "JOINING...";
+    }
+
     try {
-        if (!auth.currentUser?.uid) throw new Error("Please sign in first.");
+        const uid = auth.currentUser?.uid;
+        if (!uid) throw new Error("Please sign in first.");
+
+        const inviteRef = doc(db, "studyRoomInvites", inviteId);
+        const roomRef = doc(db, "studyRooms", roomId);
+
         if (accept) {
-            await manageStudyRoomCall({ action: "join", roomId, inviteId });
+            await runTransaction(db, async (transaction) => {
+                // Read both documents before writing.
+                const [inviteSnapshot, roomSnapshot] = await Promise.all([
+                    transaction.get(inviteRef),
+                    transaction.get(roomRef)
+                ]);
+
+                if (!inviteSnapshot.exists()) {
+                    throw new Error("This invitation no longer exists.");
+                }
+
+                if (!roomSnapshot.exists()) {
+                    throw new Error("This Study Session no longer exists.");
+                }
+
+                const invite = inviteSnapshot.data();
+                const room = roomSnapshot.data();
+                const members = Array.isArray(room.memberUids)
+                    ? room.memberUids
+                    : [];
+                const kickedUids = Array.isArray(room.kickedUids)
+                    ? room.kickedUids
+                    : [];
+
+                if (
+                    invite.roomId !== roomId ||
+                    invite.recipientUid !== uid ||
+                    invite.senderUid !== room.ownerUid ||
+                    invite.status !== "pending" ||
+                    inviteId !== `${roomId}_${uid}`
+                ) {
+                    throw new Error("This invitation is no longer available.");
+                }
+
+                if (!["waiting", "active"].includes(room.status)) {
+                    throw new Error("This Study Session is no longer accepting participants.");
+                }
+
+                if (kickedUids.includes(uid)) {
+                    throw new Error(
+                        "The host removed you from this session."
+                    );
+                }
+
+                if (members.includes(uid)) {
+                    throw new Error("You are already in this session.");
+                }
+
+                if (
+                    !members.length ||
+                    !members.includes(room.ownerUid) ||
+                    members.length >= 100 ||
+                    members.some(memberUid => typeof memberUid !== "string")
+                ) {
+                    throw new Error(
+                        "This Study Session cannot accept more participants."
+                    );
+                }
+
+                // Add participant and accept invitation atomically.
+                transaction.update(roomRef, {
+                    memberUids: [...members, uid]
+                });
+
+                transaction.update(inviteRef, {
+                    status: "accepted",
+                    respondedAt: serverTimestamp()
+                });
+            });
+
             await openStudyRoom(roomId);
+
         } else {
-            await updateDoc(doc(db, "studyRoomInvites", inviteId), {
+            await updateDoc(inviteRef, {
                 status: "declined",
                 respondedAt: serverTimestamp()
             });
         }
+
     } catch (error) {
         console.error("Study Session invitation action failed:", error);
-        showAppPopup(studyRoomActionError(error, accept ? "join" : "decline"), { error: true });
+
+        showAppPopup(
+            `Could not ${accept ? "join" : "decline"} invitation: ${
+                error?.message || "An unexpected error occurred."
+            }`,
+            { error: true }
+        );
+
     } finally {
-        if (button) { button.disabled = false; button.textContent = originalText || (accept ? "ACCEPT" : "DECLINE"); }
+        if (button?.isConnected) {
+            button.disabled = false;
+            button.textContent = originalText;
+        }
     }
 }
+
 async function openStudyRoom(roomId){
     const uid = auth.currentUser?.uid;
     if (!uid) return;
@@ -4032,6 +4193,12 @@ async function openStudyRoom(roomId){
                 : "A participant left the Study Session.";
         }
         renderStudyRoom();
+        if (activeStudyRoomData.status === "completed" && uid &&
+            (activeStudyRoomData.memberUids || []).includes(uid)) {
+            saveStudyRoomCompletion(roomId).catch(error => {
+                console.error("Could not save Study Session completion:", error);
+            });
+        }
         if (previous && previous.status !== "completed" && activeStudyRoomData.status === "completed") {
             stopStudyRoomTicker();
             closeActiveStudyRoom();
@@ -4299,51 +4466,124 @@ function tickStudyRoom(){
     if (room.mode !== "stopwatch" && value <= 0 && room.ownerUid === auth.currentUser?.uid) endStudyRoom(true);
 }
 const startStudyHostBtn=document.getElementById("studyHostStartBtn");
-if (startStudyHostBtn) startStudyHostBtn.addEventListener("click", async () => {
+if(startStudyHostBtn)startStudyHostBtn.addEventListener("click",async()=>{
     const roomId = activeStudyRoomId;
     if (!activeStudyRoomData || activeStudyRoomData.ownerUid !== auth.currentUser?.uid ||
         activeStudyRoomData.status !== "waiting" || studyRoomActionPending) return;
     studyRoomActionPending = true;
-    startStudyHostBtn.disabled = true;
+    renderStudyRoom();
     startStudyHostBtn.textContent = "STARTING...";
     try {
-        await manageStudyRoomCall({ action: "start", roomId });
+        await runTransaction(db, async transaction => {
+            const roomRef = doc(db, "studyRooms", roomId);
+            const snapshot = await transaction.get(roomRef);
+            if (!snapshot.exists()) throw new Error("This Study Session no longer exists.");
+            const room = snapshot.data();
+            if (room.ownerUid !== auth.currentUser?.uid || room.status !== "waiting") {
+                throw new Error("Only the host can start a waiting Study Session.");
+            }
+            transaction.update(roomRef, { status: "active", startedAt: serverTimestamp() });
+        });
     } catch (error) {
         console.error("Could not start Study Session:", error);
         showAppPopup(studyRoomActionError(error, "start"), { error: true });
     } finally {
         studyRoomActionPending = false;
-        if (activeStudyRoomData) renderStudyRoom();
+        if (activeStudyRoomId === roomId && activeStudyRoomData) renderStudyRoom();
     }
 });
 const stopStudyHostBtn=document.getElementById("studyHostStopBtn");
 if(stopStudyHostBtn)stopStudyHostBtn.addEventListener("click",()=>endStudyRoom(false));
-async function endStudyRoom(auto) {
+async function endStudyRoom(auto){
     const room = activeStudyRoomData;
     if (!room || room.ownerUid !== auth.currentUser?.uid ||
-        room.status !== "active" || endingStudyRoom || studyRoomActionPending) return;
-    if (!auto && !await appConfirm("End this Study Session for everyone? Final study time and participant statistics will be saved.")) return;
-    const roomId = room.id;
+        !["active", "ending"].includes(room.status) || endingStudyRoom || studyRoomActionPending) return;
     endingStudyRoom = true;
-    studyRoomActionPending = true;
+    stopStudyRoomTicker();
     const stopButton = document.getElementById("studyHostStopBtn");
-    if (stopButton) { stopButton.disabled = true; stopButton.textContent = "ENDING..."; }
+    if (stopButton) {
+        stopButton.disabled = true;
+        stopButton.textContent = room.status === "ending" ? "RETRYING..." : "ENDING...";
+    }
+    if (room.status === "active" && !auto &&
+        !await appConfirm("End this Study Session for everyone? Final study time and participant statistics will be saved.")) {
+        endingStudyRoom = false;
+        if (activeStudyRoomData) renderStudyRoom();
+        return;
+    }
+
+    const roomId = room.id;
+    studyRoomActionPending = true;
+    if (room.status === "active") {
+        activeStudyRoomData = { ...room, status: "ending", endRequestedAt: new Date(), autoEnded: auto };
+        renderStudyRoom();
+    }
+    document.getElementById("studyLiveSubtext").textContent = "Saving final session time…";
     try {
-        await manageStudyRoomCall({ action: "end", roomId, autoEnded: auto === true });
-        if (activeStudyRoomId === roomId) {
+        await runTransaction(db, async transaction => {
+            const roomRef = doc(db, "studyRooms", roomId);
+            const snapshot = await transaction.get(roomRef);
+            if (!snapshot.exists()) throw new Error("This Study Session no longer exists.");
+            const latest = snapshot.data();
+            if (latest.status === "ending" || latest.status === "completed") return;
+            if (latest.ownerUid !== auth.currentUser?.uid || latest.status !== "active") {
+                throw new Error("Only the host can end an active Study Session.");
+            }
+            transaction.update(roomRef, {
+                status: "ending",
+                endRequestedAt: serverTimestamp(),
+                autoEnded: auto
+            });
+        });
+        const finalized = await runTransaction(db, async transaction => {
+            const roomRef = doc(db, "studyRooms", roomId);
+            const snapshot = await transaction.get(roomRef);
+            if (!snapshot.exists()) throw new Error("This Study Session no longer exists.");
+            const latest = snapshot.data();
+            if (latest.status === "completed") return latest;
+            if (latest.ownerUid !== auth.currentUser?.uid || latest.status !== "ending" || !latest.endRequestedAt) {
+                throw new Error("The Study Session is not ready to be finalized.");
+            }
+            const finalSeconds = studyRoomElapsedSeconds(latest, latest.endRequestedAt);
+            transaction.update(roomRef, {
+                status: "completed",
+                endedAt: latest.endRequestedAt,
+                finalSeconds,
+                autoEnded: latest.autoEnded === true
+            });
+            return { ...latest, status: "completed", endedAt: latest.endRequestedAt, finalSeconds, autoEnded: latest.autoEnded === true };
+        });
+        if (activeStudyRoomId === roomId && activeStudyRoomData?.status !== "completed") {
+            activeStudyRoomData = { ...activeStudyRoomData, ...finalized };
+            if ((activeStudyRoomData.memberUids || []).includes(auth.currentUser?.uid)) {
+                saveStudyRoomCompletion(roomId).catch(error => {
+                    console.error("Could not save Study Session completion:", error);
+                });
+            }
+            renderStudyRoom();
             closeActiveStudyRoom();
             showPage("challenges");
-            showAppPopup("Study Session ended. Final study time and participant statistics are being saved.");
+            showAppPopup("Study Session ended. Final study time and participant statistics have been saved.");
         }
     } catch (error) {
         console.error("Could not end Study Session:", error);
-        showAppPopup(studyRoomActionError(error, "end"), { error: true });
+        if (activeStudyRoomId === roomId && activeStudyRoomData) {
+            renderStudyRoom();
+            showAppPopup(
+                activeStudyRoomData.status === "ending"
+                    ? `The timer is stopped, but saving the final session time did not finish: ${studyRoomActionError(error, "end")} Use RETRY SAVE when the connection is available.`
+                    : studyRoomActionError(error, "end"),
+                { error: true }
+            );
+        }
     } finally {
         studyRoomActionPending = false;
         endingStudyRoom = false;
-        if (activeStudyRoomData) renderStudyRoom();
+        if (activeStudyRoomId === roomId && activeStudyRoomData) renderStudyRoom();
     }
 }
+
+
 function closeActiveStudyRoom(){
     if (studyRoomChatUnsubscribe) studyRoomChatUnsubscribe();
     studyRoomChatUnsubscribe = null;
@@ -4359,6 +4599,32 @@ function closeActiveStudyRoom(){
     const panel = document.getElementById("studyRoomLivePanel");
     if (panel) panel.hidden = true;
 }
+
+async function saveStudyRoomCompletion(roomId) {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return;
+    const roomRef = doc(db, "studyRooms", roomId);
+    const completionRef = doc(db, "studyRoomCompletions", `${roomId}_${uid}`);
+    await runTransaction(db, async transaction => {
+        const [roomSnapshot, completionSnapshot] = await Promise.all([
+            transaction.get(roomRef),
+            transaction.get(completionRef)
+        ]);
+        if (!roomSnapshot.exists() || completionSnapshot.exists()) return;
+        const room = roomSnapshot.data();
+        if (room.status !== "completed" || !(room.memberUids || []).includes(uid)) return;
+        transaction.set(completionRef, {
+            roomId,
+            uid,
+            durationSeconds: room.finalSeconds,
+            mode: room.mode,
+            startedAt: room.startedAt,
+            endedAt: room.endedAt,
+            completedAt: room.endedAt
+        });
+    });
+}
+
 
 async function leaveStudyRoomTransaction(roomId) {
     const uid = auth.currentUser?.uid;
@@ -4607,7 +4873,7 @@ async function leaveStudyRoom(roomId = activeStudyRoomId, button = document.getE
     const originalText = button?.textContent || "LEAVE SESSION";
     if (button) { button.disabled = true; button.textContent = "LEAVING..."; }
     try {
-        const response = (await manageStudyRoomCall({ action: "leave", roomId })).data;
+        const response = await leaveStudyRoomTransaction(roomId);
         if (activeStudyRoomId === roomId) closeActiveStudyRoom();
         showPage("challenges");
         showAppPopup(response.status === "completed"
@@ -4635,7 +4901,7 @@ async function kickStudyRoomParticipant(targetUid, participantName, button) {
     if (button) { button.disabled = true; button.textContent = "REMOVING..."; }
     renderStudyRoom();
     try {
-        await manageStudyRoomCall({ action: "kick", roomId, targetUid });
+        await kickStudyRoomParticipantTransaction(roomId, targetUid);
         activeStudyRoomNotice = `${participantName} was removed by the host.`;
         if (activeStudyRoomData && activeStudyRoomId === roomId) renderStudyRoom();
     } catch (error) {
@@ -4866,9 +5132,11 @@ function formatChallengeTime(seconds) {
 }
 
 async function loadCommunityFeatures(uid) {
+    await runDashboardFeature("weekly leaderboard", () => loadWeeklyLeaderboard(uid));
+    await runDashboardFeature("leaderboard updates", async () => initStudyLeaderboardUpdates(uid));
     await Promise.all([
         runDashboardFeature("study rooms", () => initStudyRooms(uid)),
-        runDashboardFeature("leagues", () => loadMyLeagues()),
+        runDashboardFeature("leagues", async () => { await loadMyLeagues(); initLeagueInvites(uid); }),
         runDashboardFeature("to-do list", () => loadTodoList())
     ]);
 }
@@ -4953,15 +5221,9 @@ async function joinChallenge(uid, challenge) {
     }
 }
 
-let weeklyLeaderboardCache = { uid: null, expiresAt: 0, promise: null };
-async function loadWeeklyLeaderboard(currentUid, force = false) {
+async function loadWeeklyLeaderboard(currentUid) {
     if (auth.currentUser?.uid !== currentUid) return;
     const list = document.getElementById("leaderboardList");
-    if (!list) return;
-    if (!force && weeklyLeaderboardCache.uid === currentUid && weeklyLeaderboardCache.expiresAt > Date.now()) return;
-    if (!force && weeklyLeaderboardCache.uid === currentUid && weeklyLeaderboardCache.promise) return weeklyLeaderboardCache.promise;
-    weeklyLeaderboardCache.uid = currentUid;
-    weeklyLeaderboardCache.promise = (async () => {
     try {
         const [sessionsSnapshot, roomSessionsSnapshot, profilesSnapshot] = await Promise.all([
             runFirestoreOperation("read studySessions for the global leaderboard", () => getDocs(collection(db, "studySessions"))),
@@ -5016,19 +5278,41 @@ async function loadWeeklyLeaderboard(currentUid, force = false) {
             row.append(left, time);
             list.append(row);
         });
-        weeklyLeaderboardCache.expiresAt = Date.now() + 300000;
     } catch (error) {
         console.error("Could not load leaderboard:", error);
         list.textContent = `Could not load leaderboard (${error.code || "error"}).`;
-    } finally {
-        weeklyLeaderboardCache.promise = null;
     }
-    })();
-    return weeklyLeaderboardCache.promise;
 }
 
-// Global leaderboard listeners removed: load on demand and cache for five minutes.
-function stopStudyLeaderboardUpdates() { weeklyLeaderboardCache = { uid: null, expiresAt: 0, promise: null }; }
+let studyLeaderboardUnsubscribers = [];
+let studyLeaderboardUid = null;
+let studyLeaderboardRefreshTimer = null;
+
+function stopStudyLeaderboardUpdates() {
+    studyLeaderboardUnsubscribers.forEach(unsubscribe => unsubscribe());
+    studyLeaderboardUnsubscribers = [];
+    studyLeaderboardUid = null;
+    if (studyLeaderboardRefreshTimer) clearTimeout(studyLeaderboardRefreshTimer);
+    studyLeaderboardRefreshTimer = null;
+}
+
+function initStudyLeaderboardUpdates(uid) {
+    if (auth.currentUser?.uid !== uid) return;
+    if (studyLeaderboardUid === uid && studyLeaderboardUnsubscribers.length) return;
+    stopStudyLeaderboardUpdates();
+    studyLeaderboardUid = uid;
+    const refresh = () => {
+        if (studyLeaderboardRefreshTimer) clearTimeout(studyLeaderboardRefreshTimer);
+        studyLeaderboardRefreshTimer = setTimeout(() => {
+            if (auth.currentUser?.uid === uid) loadWeeklyLeaderboard(uid);
+        }, 150);
+    };
+    studyLeaderboardUnsubscribers = [
+        onSnapshot(collection(db, "studySessions"), refresh, error => console.error("Leaderboard timer updates failed:", error)),
+        onSnapshot(collection(db, "studyRoomCompletions"), refresh, error => console.error("Leaderboard Study Session updates failed:", error))
+    ];
+}
+
 
 /* STUDY LEAGUES + SHARED TASKS + PERSONAL TODO */
 let activeLeagueId = null;
@@ -5039,6 +5323,119 @@ function makeInviteCode() {
     const bytes = new Uint8Array(8);
     crypto.getRandomValues(bytes);
     return [...bytes].map(byte => alphabet[byte % alphabet.length]).join("");
+}
+
+let leagueInviteUnsubscribe = null;
+
+async function sendLeagueInvite(leagueId, recipientUid) {
+    const user = auth.currentUser;
+    if (!user || !leagueId || !recipientUid || recipientUid === user.uid) throw new Error("Invalid invitation.");
+    const leagueRef = doc(db, "leagues", leagueId);
+    const leagueSnap = await getDoc(leagueRef);
+    if (!leagueSnap.exists()) throw new Error("This league no longer exists.");
+    const league = leagueSnap.data();
+    if (!(league.memberUids || []).includes(user.uid)) throw new Error("You must be a league member to invite friends.");
+    if ((league.memberUids || []).includes(recipientUid)) throw new Error("This friend is already in the league.");
+    // Do not getDoc() the deterministic invite document to test whether it exists:
+    // Firestore evaluates read rules for missing documents too, and the rule for
+    // leagueInvites relies on resource.data.senderUid/recipientUid. Instead, query
+    // only this sender's invitations (which is explicitly permitted by the rules).
+    const existingInvites = await getDocs(query(
+        collection(db, "leagueInvites"),
+        where("senderUid", "==", user.uid),
+        where("leagueId", "==", leagueId),
+        where("recipientUid", "==", recipientUid)
+    ));
+    const existing = existingInvites.docs.find(item => item.id === `${leagueId}_${recipientUid}`);
+    if (existing?.data()?.status === "pending") {
+        throw new Error("This friend already has a pending invitation.");
+    }
+
+    const inviteId = `${leagueId}_${recipientUid}`;
+    const inviteRef = doc(db, "leagueInvites", inviteId);
+    const invitePayload = {
+        leagueId,
+        leagueName: league.name || "Study League",
+        senderUid: user.uid,
+        senderUsername: currentProfile?.username || "Member",
+        recipientUid,
+        status: "pending",
+        createdAt: serverTimestamp()
+    };
+
+    // setDoc creates a new invitation or updates a previous declined/accepted one.
+    // The Firestore rules allow the sender to reopen only a responded invitation.
+    await setDoc(inviteRef, invitePayload);
+}
+
+async function respondLeagueInvite(inviteId, accept) {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return;
+    const inviteRef = doc(db, "leagueInvites", inviteId);
+    try {
+        await runTransaction(db, async tx => {
+            const inviteSnap = await tx.get(inviteRef);
+            if (!inviteSnap.exists()) throw new Error("This invitation no longer exists.");
+            const invite = inviteSnap.data();
+            if (invite.recipientUid !== uid || invite.status !== "pending") throw new Error("This invitation is no longer available.");
+            if (!accept) {
+                tx.update(inviteRef, { status: "declined", respondedAt: serverTimestamp() });
+                return;
+            }
+            const leagueRef = doc(db, "leagues", invite.leagueId);
+            const leagueSnap = await tx.get(leagueRef);
+            if (!leagueSnap.exists()) throw new Error("This league no longer exists.");
+            const league = leagueSnap.data();
+            const members = Array.isArray(league.memberUids) ? league.memberUids : [];
+            if (members.includes(uid)) throw new Error("You are already a member of this league.");
+            if (members.length >= 100) throw new Error("This league is full.");
+            const nextStarts = { ...(league.memberRankingStarts || {}) };
+            if (league.rankingFromZero === true) nextStarts[uid] = serverTimestamp();
+            tx.update(leagueRef, {
+                memberUids: [...members, uid],
+                ...(league.rankingFromZero === true ? { memberRankingStarts: nextStarts } : {})
+            });
+            tx.update(inviteRef, { status: "accepted", respondedAt: serverTimestamp() });
+        });
+        if (accept) {
+            const inviteSnap = await getDoc(inviteRef);
+            const leagueId = inviteSnap.data()?.leagueId;
+            if (leagueId) {
+                const leagueSnap = await getDoc(doc(db, "leagues", leagueId));
+                if (leagueSnap.exists()) await openLeague(leagueId, leagueSnap.data());
+            }
+        }
+    } catch (error) {
+        console.error("League invitation response failed:", error);
+        appAlert(`Could not ${accept ? "join" : "decline"} league invitation: ${error.message || error.code}`);
+    }
+}
+
+function initLeagueInvites(uid) {
+    if (leagueInviteUnsubscribe) leagueInviteUnsubscribe();
+    const inbox = document.getElementById("leagueInvitesList");
+    const badge = document.getElementById("leagueInviteCount");
+    if (!inbox) return;
+    leagueInviteUnsubscribe = onSnapshot(query(collection(db, "leagueInvites"), where("recipientUid", "==", uid), where("status", "==", "pending")), snap => {
+        if (auth.currentUser?.uid !== uid) return;
+        inbox.replaceChildren();
+        if (badge) badge.textContent = String(snap.size);
+        if (snap.empty) { inbox.textContent = "Your league inbox is empty."; return; }
+        snap.forEach(item => {
+            const data = item.data();
+            const row = document.createElement("div"); row.className = "study-invite-row league-invite-row";
+            const details = document.createElement("div");
+            const title = document.createElement("strong"); title.textContent = `${data.senderUsername || "A friend"} invited you to a league`;
+            const subtitle = document.createElement("small"); subtitle.textContent = data.leagueName || "Study League";
+            details.append(title, subtitle);
+            const actions = document.createElement("div"); actions.className = "study-invite-actions";
+            const join = document.createElement("button"); join.type = "button"; join.className = "mini-action accept"; join.textContent = "JOIN";
+            join.addEventListener("click", async () => { join.disabled = true; await respondLeagueInvite(item.id, true); });
+            const decline = document.createElement("button"); decline.type = "button"; decline.className = "mini-action"; decline.textContent = "DECLINE";
+            decline.addEventListener("click", () => respondLeagueInvite(item.id, false));
+            actions.append(join, decline); row.append(details, actions); inbox.append(row);
+        });
+    }, error => { console.error("League inbox listener failed:", error); inbox.textContent = `Could not load league invitations (${error.code || "error"}).`; });
 }
 
 async function loadMyLeagues() {
@@ -5069,18 +5466,26 @@ async function createLeague() {
     const user = auth.currentUser;
     const name = document.getElementById("leagueNameInput").value.trim();
     const status = document.getElementById("leagueCreateStatus");
-    if (!user || name.length < 3 || name.length > 32) { status.textContent = "Enter a league name between 3 and 32 characters."; return; }
+    if (!user || name.length < 3) { status.textContent = "Enter a league name with at least 3 characters."; return; }
     const btn = document.getElementById("createLeagueBtn"); btn.disabled = true; btn.textContent = "CREATING...";
     try {
-        const result = (await createLeagueCall({ name })).data;
-        status.textContent = `League created! Invite code: ${result.inviteCode}`;
+        const code = makeInviteCode();
+        const ref = doc(collection(db, "leagues"));
+        const rankingFromZero = document.getElementById("leagueRankingFromZeroInput")?.checked === true;
+        const league = {
+            name, ownerUid: user.uid, inviteCode: code, memberUids: [user.uid],
+            rankingFromZero,
+            memberRankingStarts: rankingFromZero ? { [user.uid]: serverTimestamp() } : {},
+            createdAt: serverTimestamp()
+        };
+        await setDoc(ref, league);
+        const createdLeagueSnap = await getDoc(ref);
+        status.textContent = `League created! Invite code: ${code}`;
         document.getElementById("leagueNameInput").value = "";
         await loadMyLeagues();
-        await openLeague(result.leagueId, result);
-    } catch (error) {
-        console.error("Could not create league:", error);
-        status.textContent = `Could not create league (${error.code || "error"}): ${error.message || "Unknown error"}`;
-    } finally { btn.disabled = false; btn.textContent = "CREATE LEAGUE"; }
+        await openLeague(ref.id, createdLeagueSnap.exists() ? createdLeagueSnap.data() : { ...league, createdAt: new Date() });
+    } catch (error) { console.error(error); status.textContent = `Could not create league (${error.code || "error"}): ${error.message || "Unknown error"}. Firebase project: fantzawya-3ama. Check Firestore Rules in this exact project.`; }
+    finally { btn.disabled = false; btn.textContent = "CREATE LEAGUE"; }
 }
 
 async function joinLeague() {
@@ -5090,22 +5495,191 @@ async function joinLeague() {
     if (!user || !code) { status.textContent = "Enter an invite code."; return; }
     const btn = document.getElementById("joinLeagueBtn"); btn.disabled = true; btn.textContent = "JOINING...";
     try {
-        const result = (await joinLeagueCall({ inviteCode: code })).data;
-        status.textContent = `Joined ${result.name}!`;
+        const matches = await runFirestoreOperation("query leagues by inviteCode",
+            () => getDocs(query(collection(db, "leagues"), where("inviteCode", "==", code))));
+        if (matches.empty) throw new Error("Invite code not found. Check the code and try again.");
+        const leagueDoc = matches.docs[0]; const league = leagueDoc.data();
+        if ((league.memberUids || []).includes(user.uid)) throw new Error("You are already a member of this league.");
+        const joinedAt = serverTimestamp();
+        const memberRankingStarts = { ...(league.memberRankingStarts || {}) };
+        if (league.rankingFromZero === true) memberRankingStarts[user.uid] = joinedAt;
+        await runFirestoreOperation("add the signed-in UID to leagues/{leagueId}.memberUids",
+            () => updateDoc(doc(db, "leagues", leagueDoc.id), {
+                memberUids: [...(league.memberUids || []), user.uid],
+                ...(league.rankingFromZero === true ? { memberRankingStarts } : {})
+            }));
+        status.textContent = `Joined ${league.name}!`;
         document.getElementById("leagueCodeInput").value = "";
         await loadMyLeagues();
-        await openLeague(result.leagueId, result);
-    } catch (error) {
-        console.error("Could not join league:", error);
-        status.textContent = `Could not join: ${error.message || error.code || "Unknown error"}`;
-    } finally { btn.disabled = false; btn.textContent = "JOIN LEAGUE"; }
+        const joinedLeagueSnap = await getDoc(doc(db, "leagues", leagueDoc.id));
+        await openLeague(leagueDoc.id, joinedLeagueSnap.exists() ? joinedLeagueSnap.data() : { ...league, memberUids: [...(league.memberUids || []), user.uid], ...(league.rankingFromZero === true ? { memberRankingStarts } : {}) });
+    } catch (error) { console.error(error); status.textContent = `Could not join: ${error.code || error.message}`; }
+    finally { btn.disabled = false; btn.textContent = "JOIN LEAGUE"; }
 }
 
 async function openLeague(leagueId, league) {
     activeLeagueId = leagueId; activeLeagueData = league;
+    const sendInviteButton = document.getElementById("sendLeagueInviteBtn"); if (sendInviteButton) sendInviteButton.disabled = false;
     document.getElementById("activeLeagueTitle").textContent = league.name || "Study League";
-    document.getElementById("activeLeagueCode").textContent = `Invite code: ${league.inviteCode || "—"} • Share this code with friends.`;
+    document.getElementById("activeLeagueCode").textContent = `Invite code: ${league.inviteCode || "—"} • ${league.rankingFromZero === true ? "Ranking starts from each member's join date." : "Ranking includes all-time study history."} Share this code with friends.`;
+    await renderLeagueManagement();
     await Promise.all([loadLeagueTasks(), loadLeagueRanking()]);
+}
+
+
+async function updateLeagueMembership(action, targetUid = null) {
+    const user = auth.currentUser;
+    if (!user || !activeLeagueId || !activeLeagueData) return;
+    const ref = doc(db, "leagues", activeLeagueId);
+    try {
+        await runTransaction(db, async tx => {
+            const snap = await tx.get(ref);
+            if (!snap.exists()) throw new Error("This league no longer exists.");
+            const league = snap.data();
+            const members = Array.isArray(league.memberUids) ? league.memberUids : [];
+            if (!members.includes(user.uid)) throw new Error("You are no longer a member of this league.");
+            const isOwner = league.ownerUid === user.uid;
+            let nextMembers = [...members];
+            let nextOwner = league.ownerUid;
+            if (action === "leave") {
+                nextMembers = members.filter(uid => uid !== user.uid);
+                if (isOwner) nextOwner = nextMembers[0] || null;
+            } else if (action === "kick") {
+                if (!isOwner || !targetUid || targetUid === user.uid || !members.includes(targetUid)) throw new Error("Only the owner can remove another member.");
+                nextMembers = members.filter(uid => uid !== targetUid);
+            } else if (action === "transfer") {
+                if (!isOwner || !targetUid || targetUid === user.uid || !members.includes(targetUid)) throw new Error("Choose a current member to become the owner.");
+                nextOwner = targetUid;
+            }
+            if (action === "leave" && nextMembers.length === 0) {
+                if (!isOwner) throw new Error("The league owner must close an empty league.");
+                tx.delete(ref);
+            } else {
+                tx.update(ref, { memberUids: nextMembers, ownerUid: nextOwner });
+            }
+        });
+        if (action === "leave") {
+            activeLeagueId = null; activeLeagueData = null;
+            document.getElementById("activeLeagueTitle").textContent = "League details";
+            document.getElementById("activeLeagueCode").textContent = "You left this league. Your personal study history and achievements are unchanged.";
+            document.getElementById("leagueTasksList").textContent = "Select a league to view its tasks.";
+            document.getElementById("leagueRankingList").textContent = "Select a league to view its ranking.";
+        }
+        await loadMyLeagues();
+        if (activeLeagueId) {
+            const latest = await getDoc(ref);
+            if (latest.exists()) { activeLeagueData = latest.data(); await openLeague(activeLeagueId, activeLeagueData); }
+        }
+    } catch (error) { console.error("League membership action failed:", error); appAlert(`Could not update league: ${error.message || error.code}`); }
+}
+
+async function renderLeagueManagement() {
+    const host = document.getElementById("leagueManagement");
+    if (!host || !activeLeagueData || !auth.currentUser) return;
+
+    host.replaceChildren();
+    const uid = auth.currentUser.uid;
+    const members = Array.isArray(activeLeagueData.memberUids) ? activeLeagueData.memberUids : [];
+    const isOwner = activeLeagueData.ownerUid === uid;
+
+    const heading = document.createElement("div");
+    heading.className = "league-management-heading";
+    const role = document.createElement("strong");
+    role.textContent = isOwner ? "👑 YOU ARE THE LEAGUE OWNER" : "LEAGUE MEMBERS";
+    const roleNote = document.createElement("small");
+    roleNote.textContent = isOwner
+        ? "Manage members below. You can transfer ownership or remove a member."
+        : "Only the league owner can manage members.";
+    heading.append(role, roleNote);
+    host.append(heading);
+
+    const leave = document.createElement("button");
+    leave.type = "button";
+    leave.className = "community-action-btn league-leave-btn";
+    leave.textContent = "LEAVE LEAGUE";
+    leave.addEventListener("click", async () => {
+        const confirmed = await showAppPopup(
+            "Leave this league? Your personal study history and achievements will remain saved.",
+            { confirm: true, title: "Leave League", okLabel: "LEAVE LEAGUE", cancelLabel: "CANCEL" }
+        );
+        if (confirmed) await updateLeagueMembership("leave");
+    });
+    host.append(leave);
+
+    const otherMembers = members.filter(memberUid => memberUid !== uid);
+    const profiles = await Promise.all(otherMembers.map(memberUid =>
+        getDoc(doc(db, "publicProfiles", memberUid)).catch(() => null)));
+    const names = new Map(otherMembers.map((memberUid, index) => {
+        const profile = profiles[index];
+        return [memberUid, profile?.exists() ? (profile.data().username || `Member • ${memberUid.slice(0, 7)}`) : `Member • ${memberUid.slice(0, 7)}`];
+    }));
+
+    if (isOwner && otherMembers.length) {
+        const admin = document.createElement("div");
+        admin.className = "league-owner-tools";
+        const label = document.createElement("label");
+        label.textContent = "SELECT MEMBER TO MANAGE";
+        const select = document.createElement("select");
+        select.className = "league-member-select";
+        otherMembers.forEach(memberUid => {
+            const option = document.createElement("option");
+            option.value = memberUid;
+            option.textContent = names.get(memberUid);
+            select.append(option);
+        });
+        const actions = document.createElement("div");
+        actions.className = "league-owner-actions";
+        const transfer = document.createElement("button");
+        transfer.type = "button";
+        transfer.className = "community-action-btn league-transfer-action";
+        transfer.textContent = "TRANSFER OWNERSHIP";
+        transfer.addEventListener("click", async () => {
+            const targetUid = select.value;
+            if (!targetUid) return;
+            const confirmed = await showAppPopup(
+                `Transfer league ownership to ${names.get(targetUid)}? You will remain a member.`,
+                { confirm: true, title: "Transfer Ownership", okLabel: "TRANSFER", cancelLabel: "CANCEL" }
+            );
+            if (confirmed) await updateLeagueMembership("transfer", targetUid);
+        });
+        const kick = document.createElement("button");
+        kick.type = "button";
+        kick.className = "community-action-btn league-remove-action";
+        kick.textContent = "REMOVE MEMBER";
+        kick.addEventListener("click", async () => {
+            const targetUid = select.value;
+            if (!targetUid) return;
+            const confirmed = await showAppPopup(
+                `Remove ${names.get(targetUid)} from this league? Their personal study history and achievements will remain saved.`,
+                { confirm: true, title: "Remove Member", okLabel: "REMOVE MEMBER", cancelLabel: "CANCEL" }
+            );
+            if (confirmed) await updateLeagueMembership("kick", targetUid);
+        });
+        actions.append(transfer, kick);
+        admin.append(label, select, actions);
+        host.append(admin);
+    }
+
+    const title = document.createElement("strong");
+    title.className = "league-members-title";
+    title.textContent = `MEMBERS (${members.length})`;
+    host.append(title);
+    if (!members.length) {
+        const empty = document.createElement("p");
+        empty.className = "community-note";
+        empty.textContent = "No members are currently in this league.";
+        host.append(empty);
+        return;
+    }
+    members.forEach(memberUid => {
+        const row = document.createElement("div");
+        row.className = "friend-list-row league-member-row";
+        const label = document.createElement("strong");
+        label.className = "league-member-name";
+        label.textContent = `${memberUid === uid ? (currentProfile?.username || "You") : (names.get(memberUid) || `Member • ${memberUid.slice(0, 7)}`)}${memberUid === uid ? " (YOU)" : ""}${memberUid === activeLeagueData.ownerUid ? " · 👑 OWNER" : ""}`;
+        row.append(label);
+        host.append(row);
+    });
 }
 
 async function loadLeagueTasks() {
@@ -5149,7 +5723,7 @@ async function addLeagueTask() {
 async function loadLeagueRanking() {
     const list = document.getElementById("leagueRankingList");
     if (!activeLeagueData || !list) return;
-    list.textContent = "Calculating all-time study totals...";
+    list.textContent = activeLeagueData.rankingFromZero === true ? "Calculating study time since each member joined..." : "Calculating all-time study totals...";
     try {
         const members = new Map((activeLeagueData.memberUids || []).map(uid => [uid, { uid, username: "Member" }]));
         const memberUids = [...members.keys()];
@@ -5166,6 +5740,20 @@ async function loadLeagueRanking() {
         ]);
         const roomDocs = roomSessionSnaps.flatMap(snapshot => snapshot.docs);
         const records = normalizeStudyRecords(sessionSnap.docs, roomDocs);
+        const rankingStarts = activeLeagueData.memberRankingStarts || {};
+        const recordsForLeague = activeLeagueData.rankingFromZero === true
+            ? records.map(record => {
+                const baseline = rankingStarts[record.uid];
+                const baselineMs = baseline && typeof baseline.toMillis === "function" ? baseline.toMillis() : (baseline instanceof Date ? baseline.getTime() : (typeof baseline === "number" ? baseline : Date.parse(baseline || "")));
+                if (!Number.isFinite(baselineMs) || baselineMs <= 0) return null;
+                const endMs = Number(record.endedAtMillis) || 0;
+                const originalDuration = Math.max(0, Number(record.durationSeconds) || 0);
+                const startMs = Number(record.startedAtMillis) > 0 ? Number(record.startedAtMillis) : endMs - originalDuration * 1000;
+                const countedStart = Math.max(startMs, baselineMs);
+                const countedSeconds = Math.max(0, Math.floor((endMs - countedStart) / 1000));
+                return countedSeconds > 0 ? { ...record, durationSeconds: Math.min(originalDuration, countedSeconds) } : null;
+            }).filter(Boolean)
+            : records;
         sessionSnap.forEach(item => {
             const data = item.data();
             const member = members.get(data.uid);
@@ -5181,7 +5769,7 @@ async function loadLeagueRanking() {
             if (p.data().isOwner === true) ownerUids.add(p.id);
         });
         const recordsByUser = new Map();
-        records.forEach(record => {
+        recordsForLeague.forEach(record => {
             if (!members.has(record.uid)) return;
             if (!recordsByUser.has(record.uid)) recordsByUser.set(record.uid, []);
             recordsByUser.get(record.uid).push(record);
@@ -5191,7 +5779,7 @@ async function loadLeagueRanking() {
         });
         const ranked = [...members.values()].sort((a,b) => b.stats.totalSeconds-a.stats.totalSeconds || a.username.localeCompare(b.username));
         list.replaceChildren();
-        ranked.forEach((member, i) => { const row = document.createElement("div"); row.className = "friend-list-row"; const name = document.createElement("strong"); name.textContent = `${i+1}. ${member.username}${member.uid === auth.currentUser.uid ? " (YOU)" : ""}`; if (ownerUids.has(member.uid)) appendOwnerTag(name, "👑 OWNER"); const time = document.createElement("small"); time.textContent = `${formatStudyDuration(member.stats.totalSeconds)} total · ${member.stats.completedSessions} sessions · ${member.stats.studyDays} study days`; time.title = "Total study time from completed timer and shared sessions"; row.append(name,time); list.append(row); });
+        ranked.forEach((member, i) => { const row = document.createElement("div"); row.className = "friend-list-row"; const name = document.createElement("strong"); name.textContent = `${i+1}. ${member.username}${member.uid === auth.currentUser.uid ? " (YOU)" : ""}`; if (ownerUids.has(member.uid)) appendOwnerTag(name, "👑 OWNER"); const time = document.createElement("small"); time.textContent = `${formatStudyDuration(member.stats.totalSeconds)} total · ${member.stats.completedSessions} sessions · ${member.stats.studyDays} study days`; time.title = activeLeagueData.rankingFromZero === true ? "Study time since this member joined the league; profile totals are unchanged." : "Total study time from completed timer and shared sessions"; row.append(name,time); list.append(row); });
     } catch (error) { console.error(error); list.textContent = `Could not calculate ranking (${error.code || error.message}).`; }
 }
 
@@ -5233,6 +5821,44 @@ async function addTodo() {
     } catch (error) { console.error(error); status.textContent = `Could not save task (${error.code || error.message}).`; }
 }
 
+async function openLeagueInvitePicker() {
+    if (!activeLeagueId || !auth.currentUser) { appAlert("Open a league first."); return; }
+    if (!studyFriendsCache.length) await loadStudyFriends(auth.currentUser.uid);
+    const existing = document.getElementById("leagueInvitePickerModal");
+    existing?.remove();
+    const modal = document.createElement("div");
+    modal.id = "leagueInvitePickerModal"; modal.className = "friend-profile-modal";
+    modal.innerHTML = `<div class="friend-profile-backdrop" data-close-league-picker></div><section class="friend-profile-card league-invite-picker-card" role="dialog" aria-modal="true"><button class="friend-profile-close" type="button" data-close-league-picker aria-label="Close">×</button><h3>Send League Invitation</h3><p class="community-note">Choose friends to invite to <strong></strong>.</p><div class="league-invite-picker-list"></div><p class="community-note league-invite-picker-status"></p><button type="button" class="community-action-btn league-invite-picker-send">SEND INVITATIONS</button></section>`;
+    modal.querySelector("strong").textContent = activeLeagueData?.name || "Study League";
+    const list = modal.querySelector(".league-invite-picker-list");
+    const members = new Set(activeLeagueData?.memberUids || []);
+    const friends = studyFriendsCache.filter(friend => !members.has(friend.uid));
+    if (!friends.length) list.textContent = "No friends available to invite. Add friends first or everyone is already in this league.";
+    friends.forEach(friend => {
+        const label = document.createElement("label"); label.className = "league-invite-picker-option";
+        const checkbox = document.createElement("input"); checkbox.type = "checkbox"; checkbox.value = friend.uid;
+        const name = document.createElement("span"); name.textContent = `${friend.username || "Friend"} (@${friend.username || "member"})`;
+        label.append(checkbox, name); list.append(label);
+    });
+    modal.addEventListener("click", event => { if (event.target.closest("[data-close-league-picker]")) modal.remove(); });
+    modal.querySelector(".league-invite-picker-send").addEventListener("click", async event => {
+        const button = event.currentTarget; const status = modal.querySelector(".league-invite-picker-status");
+        const selected = [...list.querySelectorAll("input:checked")].map(input => input.value);
+        if (!selected.length) { status.textContent = "Choose at least one friend."; return; }
+        button.disabled = true; status.textContent = "Sending invitations...";
+        let sent = 0; const errors = [];
+        for (const uid of selected) {
+            try { await sendLeagueInvite(activeLeagueId, uid); sent++; }
+            catch (error) { errors.push(error.message || error.code || "Failed"); }
+        }
+        status.textContent = `${sent} invitation(s) sent.${errors.length ? ` ${errors.join("; ")}` : ""}`;
+        button.disabled = false;
+        if (sent && !errors.length) setTimeout(() => modal.remove(), 900);
+    });
+    document.body.append(modal);
+}
+
+document.getElementById("sendLeagueInviteBtn")?.addEventListener("click", openLeagueInvitePicker);
 document.getElementById("createLeagueBtn")?.addEventListener("click", createLeague);
 document.getElementById("joinLeagueBtn")?.addEventListener("click", joinLeague);
 document.getElementById("addLeagueTaskBtn")?.addEventListener("click", addLeagueTask);
@@ -5240,6 +5866,8 @@ document.getElementById("addTodoBtn")?.addEventListener("click", addTodo);
 
 
 countdownModeBtn.addEventListener("click", () => setTimerMode("countdown"));
+untilModeBtn?.addEventListener("click", () => setTimerMode("until"));
+untilDateTimeInput?.addEventListener("change", () => { if (activeSession || timerMode !== "until") return; try { timerDisplay.textContent = formatDuration(getSelectedUntilSeconds()); setTimerMessage("Until time updated."); } catch (error) { setTimerMessage(error.message, true); } });
 stopwatchModeBtn.addEventListener("click", () => setTimerMode("stopwatch"));
 [timerHoursInput, timerMinutesInput, timerSecondsInput, timerBreakIntervalHoursInput,
     timerBreakIntervalMinutesInput, timerBreakMinutesInput].forEach(input => {
@@ -5274,6 +5902,7 @@ function stopAuthenticatedSubscriptions() {
     [
         studyRoomUnsubscribe,
         studyInviteUnsubscribe,
+        leagueInviteUnsubscribe,
         activeStudyRoomUnsubscribe,
         activeStudyRoomRemovalUnsubscribe,
         studyRoomChatUnsubscribe,
@@ -5282,6 +5911,7 @@ function stopAuthenticatedSubscriptions() {
     ].forEach(unsubscribe => unsubscribe?.());
     studyRoomUnsubscribe = null;
     studyInviteUnsubscribe = null;
+    leagueInviteUnsubscribe = null;
     activeStudyRoomUnsubscribe = null;
     activeStudyRoomRemovalUnsubscribe = null;
     studyRoomChatUnsubscribe = null;
