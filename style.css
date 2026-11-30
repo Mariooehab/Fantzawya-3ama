@@ -7281,7 +7281,34 @@ border: 2px solid #0b0a14;
 ::-webkit-scrollbar-thumb:hover {
 background: #8b5cf6;
 }
-- {
+--moz-scrollbar {
 scrollbar-width: thin;
 scrollbar-color: #6546a5 #0b0a14;
+}
+
+@media (max-width: 1024px) {
+  ::-webkit-scrollbar {
+    width: 6px;
+  }
+}
+
+
+
+@media (max-width: 768px) {
+  ::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+  }
+
+  * {
+    scrollbar-width: thin;
+  }
+}
+
+
+@media (max-width: 480px) {
+  ::-webkit-scrollbar {
+    width: 3px;
+    height: 3px;
+  }
 }
