@@ -4034,6 +4034,73 @@ const studyModeSelect=document.getElementById("studyRoomMode");
 if(studyModeSelect) studyModeSelect.addEventListener("change",()=>{document.getElementById("studyCountdownFields").hidden=studyModeSelect.value!=="countdown";document.getElementById("studyUntilFields").hidden=studyModeSelect.value!=="until";});
 const createStudyRoomBtn=document.getElementById("createStudyRoomBtn");
 if(createStudyRoomBtn) createStudyRoomBtn.addEventListener("click",createStudyRoom);
+
+const studyRoomSendInvitesBtn = document.getElementById("studyRoomSendInvitesBtn");
+if (studyRoomSendInvitesBtn) {
+    studyRoomSendInvitesBtn.addEventListener("click", sendMoreStudyRoomInvites);
+}
+
+async function sendMoreStudyRoomInvites() {
+    const room = activeStudyRoomData;
+    const uid = auth.currentUser?.uid;
+    const select = document.getElementById("studyRoomAddFriends");
+    const status = document.getElementById("studyRoomInviteStatus");
+    const button = studyRoomSendInvitesBtn;
+
+    if (!uid || !room || room.ownerUid !== uid) {
+        status.textContent = "Only the session host can send invitations.";
+        return;
+    }
+    if (!["waiting", "active"].includes(room.status)) {
+        status.textContent = "This session is no longer accepting invitations.";
+        return;
+    }
+
+    const selectedUids = [...select.selectedOptions]
+        .map(option => option.value)
+        .filter(friendUid => friendUid && friendUid !== uid && !(room.memberUids || []).includes(friendUid));
+
+    if (!selectedUids.length) {
+        status.textContent = "Choose at least one friend who is not already in the session.";
+        return;
+    }
+
+    button.disabled = true;
+    status.textContent = "Sending invitations...";
+    let sent = 0;
+    let skipped = 0;
+
+    try {
+        for (const friendUid of selectedUids) {
+            const inviteRef = doc(db, "studyRoomInvites", `${activeStudyRoomId}_${friendUid}`);
+            const existingInvite = await getDoc(inviteRef);
+            if (existingInvite.exists()) {
+                skipped++;
+                continue;
+            }
+
+            await setDoc(inviteRef, {
+                roomId: activeStudyRoomId,
+                roomName: room.name || "Study Session",
+                mode: room.mode || "stopwatch",
+                senderUid: uid,
+                senderUsername: currentProfile?.username || "Member",
+                recipientUid: friendUid,
+                status: "pending",
+                createdAt: serverTimestamp()
+            });
+            sent++;
+        }
+
+        select.selectedIndex = -1;
+        status.textContent = `${sent} invitation(s) sent${skipped ? ` • ${skipped} already invited or previously responded` : ""}.`;
+    } catch (error) {
+        console.error("Additional Study Session invitations failed:", error);
+        status.textContent = `Could not send invitations: ${error.message || error.code || "Unknown error"}`;
+    } finally {
+        button.disabled = false;
+    }
+}
 async function createStudyRoom(){
     const user=auth.currentUser, status=document.getElementById("studyRoomCreateStatus"), btn=createStudyRoomBtn;
     const name=document.getElementById("studyRoomName").value.trim() || "Group Study Session";
