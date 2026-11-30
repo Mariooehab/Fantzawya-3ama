@@ -1,4 +1,5 @@
 import { auth, db } from "./firebase.js";
+import { APP_BUILD_NUMBER } from "./app-build-info.js";
 import {
     calculateStudyStatistics,
     formatStudyDate,
@@ -196,6 +197,75 @@ let timerMode = "countdown";
 let activeSession = null;
 let finishingSession = false;
 let startingSession = false;
+
+
+/* REQUIRED APP VERSION GATE */
+let appVersionGatePromise = null;
+let appVersionGatePassed = false;
+
+function showVersionGate({ title = "Update required", message = "A newer version is required to continue.", downloadUrl = "" } = {}) {
+    const gate = document.getElementById("appVersionGate");
+    if (!gate) return;
+    document.getElementById("appVersionGateTitle").textContent = title;
+    document.getElementById("appVersionGateMessage").textContent = message;
+    const download = document.getElementById("appVersionDownload");
+    download.href = downloadUrl || "#";
+    download.hidden = !downloadUrl;
+    const unavailable = document.getElementById("appVersionLinkUnavailable");
+    unavailable.hidden = Boolean(downloadUrl);
+    gate.hidden = false;
+}
+
+async function checkMinimumAppVersion() {
+    const retryButton = document.getElementById("appVersionRetry");
+    if (retryButton) { retryButton.disabled = true; retryButton.textContent = "CHECKING..."; }
+    showVersionGate({ title: "Checking for updates", message: "Please wait while we verify your app version." });
+    try {
+        const snapshot = await getDoc(doc(db, "appUpdates", "latest"));
+        if (snapshot.exists()) {
+            const settings = snapshot.data();
+            const minimumBuild = Number(settings.minBuildNumber || 0);
+            const mustUpdate = settings.forceUpdate === true ||
+                (Number.isFinite(minimumBuild) && minimumBuild > 0 && APP_BUILD_NUMBER < minimumBuild);
+            if (mustUpdate) {
+                appVersionGatePassed = false;
+                showVersionGate({
+                    title: String(settings.forceUpdateTitle || "Update required"),
+                    message: String(settings.forceUpdateMessage || "You must install the latest version of Fantzawya 3ama before you can continue."),
+                    downloadUrl: String(settings.downloadUrl || "").trim()
+                });
+                return false;
+            }
+        }
+        appVersionGatePassed = true;
+        const gate = document.getElementById("appVersionGate");
+        if (gate) gate.hidden = true;
+        return true;
+    } catch (error) {
+        console.error("Mandatory app-version check failed:", error);
+        appVersionGatePassed = false;
+        showVersionGate({
+            title: "Couldn't verify app version",
+            message: "Connect to the internet and try again. You can't use Fantzawya until the version check succeeds."
+        });
+        return false;
+    } finally {
+        if (retryButton) { retryButton.disabled = false; retryButton.textContent = "CHECK AGAIN"; }
+    }
+}
+
+function ensureAppVersionGate() {
+    if (appVersionGatePassed) return Promise.resolve(true);
+    if (!appVersionGatePromise) {
+        appVersionGatePromise = checkMinimumAppVersion().finally(() => { appVersionGatePromise = null; });
+    }
+    return appVersionGatePromise;
+}
+
+document.getElementById("appVersionRetry")?.addEventListener("click", async () => {
+    appVersionGatePromise = null;
+    await ensureAppVersionGate();
+});
 
 let appPopupResolver = null;
 let appPopupLastMessage = "";
@@ -524,6 +594,7 @@ loginForm.addEventListener("submit", async event => {
 /* DASHBOARD */
 async function loadDashboard(user, fallbackUsername = "") {
     if (!user || auth.currentUser?.uid !== user.uid) return false;
+    if (!(await ensureAppVersionGate())) return false;
     if (activeAuthUid && activeAuthUid !== user.uid) {
         stopAuthenticatedSubscriptions();
         dashboard.hidden = true;
@@ -5947,6 +6018,7 @@ function stopAuthenticatedSubscriptions() {
 
 onAuthStateChanged(auth, async user => {
     if (authFlowInProgress) return;
+    if (!(await ensureAppVersionGate())) return;
     const nextUid = user?.uid || null;
     if (activeAuthUid !== nextUid) {
         stopAuthenticatedSubscriptions();
