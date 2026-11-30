@@ -4171,7 +4171,7 @@ async function createStudyRoom(){
     btn.disabled=true; status.textContent="Creating your room...";
     try{
         const roomRef=doc(collection(db,"studyRooms"));
-        const room={name,ownerUid:user.uid,ownerUsername:currentProfile?.username||"Member",memberUids:[user.uid],mode,durationSeconds,targetEndAt,status:"waiting",createdAt:serverTimestamp(),startedAt:null,endedAt:null};
+        const room={name,ownerUid:user.uid,createdByUid:user.uid,ownerUsername:currentProfile?.username||"Member",memberUids:[user.uid],mode,durationSeconds,targetEndAt,status:"waiting",createdAt:serverTimestamp(),startedAt:null,endedAt:null};
         await setDoc(roomRef,room);
         const inviteWrites=selected.map(friendUid=>{const friend=studyFriendsCache.find(f=>f.uid===friendUid);return setDoc(doc(db,"studyRoomInvites",`${roomRef.id}_${friendUid}`),{roomId:roomRef.id,roomName:name,mode,senderUid:user.uid,senderUsername:currentProfile?.username||"Member",recipientUid:friendUid,status:"pending",createdAt:serverTimestamp()});});
         await Promise.all(inviteWrites);
@@ -4735,6 +4735,9 @@ function studyRoomParticipantStartMillis(room, uid, inviteData = null) {
     const roomStartedAt = studyRoomTimestampMillis(room?.startedAt);
     if (!roomStartedAt) return 0;
 
+    const originalCreatorUid = room?.createdByUid || room?.ownerUid;
+    if (uid === originalCreatorUid) return roomStartedAt;
+
     const joinedAt = studyRoomTimestampMillis(inviteData?.respondedAt);
     return joinedAt > roomStartedAt ? joinedAt : roomStartedAt;
 }
@@ -4773,7 +4776,7 @@ async function saveStudyRoomCompletion(roomId) {
         if (room.status !== "completed" || !(room.memberUids || []).includes(uid)) return;
 
         let inviteData = null;
-        {
+        if (uid !== (room.createdByUid || room.ownerUid)) {
             const inviteSnapshot = await transaction.get(
                 doc(db, "studyRoomInvites", `${roomId}_${uid}`)
             );
@@ -4862,7 +4865,7 @@ async function leaveStudyRoomTransaction(roomId) {
         let inviteData = null;
         if (room.status === "active") {
             completionSnapshot = await transaction.get(completionRef);
-            {
+            if (uid !== (room.createdByUid || room.ownerUid)) {
                 const inviteSnapshot = await transaction.get(
                     doc(db, "studyRoomInvites", `${roomId}_${uid}`)
                 );
@@ -4997,7 +5000,7 @@ async function kickStudyRoomParticipantTransaction(roomId, targetUid) {
         let inviteData = null;
         if (room.status === "active") {
             completionSnapshot = await transaction.get(completionRef);
-            {
+            if (targetUid !== (room.createdByUid || room.ownerUid)) {
                 const inviteSnapshot = await transaction.get(
                     doc(db, "studyRoomInvites", `${roomId}_${targetUid}`)
                 );
