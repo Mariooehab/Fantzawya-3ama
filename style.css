@@ -7265,3 +7265,23 @@ body.fai-open:before {
         text-align: right;
     }
 }
+
+/* Scrollbar Design */
+::-webkit-scrollbar {
+width: 8px;
+}
+::-webkit-scrollbar-track {
+background: #0b0a14;
+}
+::-webkit-scrollbar-thumb {
+background: #6546a5;
+border-radius: 20px;
+border: 2px solid #0b0a14;
+}
+::-webkit-scrollbar-thumb:hover {
+background: #8b5cf6;
+}
+- {
+scrollbar-width: thin;
+scrollbar-color: #6546a5 #0b0a14;
+}
