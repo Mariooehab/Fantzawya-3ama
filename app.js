@@ -4733,7 +4733,7 @@ function closeActiveStudyRoom(){
 
 function studyRoomParticipantStartMillis(room, uid, inviteData = null) {
     const roomStartedAt = studyRoomTimestampMillis(room?.startedAt);
-    if (!roomStartedAt || uid === room?.ownerUid) return roomStartedAt;
+    if (!roomStartedAt) return 0;
 
     const joinedAt = studyRoomTimestampMillis(inviteData?.respondedAt);
     return joinedAt > roomStartedAt ? joinedAt : roomStartedAt;
@@ -4773,7 +4773,7 @@ async function saveStudyRoomCompletion(roomId) {
         if (room.status !== "completed" || !(room.memberUids || []).includes(uid)) return;
 
         let inviteData = null;
-        if (uid !== room.ownerUid) {
+        {
             const inviteSnapshot = await transaction.get(
                 doc(db, "studyRoomInvites", `${roomId}_${uid}`)
             );
@@ -4862,7 +4862,7 @@ async function leaveStudyRoomTransaction(roomId) {
         let inviteData = null;
         if (room.status === "active") {
             completionSnapshot = await transaction.get(completionRef);
-            if (uid !== room.ownerUid) {
+            {
                 const inviteSnapshot = await transaction.get(
                     doc(db, "studyRoomInvites", `${roomId}_${uid}`)
                 );
@@ -4997,7 +4997,7 @@ async function kickStudyRoomParticipantTransaction(roomId, targetUid) {
         let inviteData = null;
         if (room.status === "active") {
             completionSnapshot = await transaction.get(completionRef);
-            if (targetUid !== room.ownerUid) {
+            {
                 const inviteSnapshot = await transaction.get(
                     doc(db, "studyRoomInvites", `${roomId}_${targetUid}`)
                 );
