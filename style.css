@@ -7312,3 +7312,9 @@ scrollbar-color: #6546a5 #0b0a14;
     height: 3px;
   }
 }
+
+
+.study-history-row.is-credit { border-color: rgba(54, 211, 122, .26); background: rgba(54, 211, 122, .07); }
+.study-history-row.is-credit span { color: #9be8b8; }
+.study-history-row.is-credit strong { color: #43d17d; font-weight: 850; }
+.fantz-admin-action.is-credit { border-color: rgba(54, 211, 122, .35); background: rgba(35, 160, 91, .16); color: #68e69b; }
