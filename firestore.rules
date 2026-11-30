@@ -309,7 +309,8 @@ service cloud.firestore {
 
       allow read: if signedIn();
 
-      allow create, update: if owner(userId)
+      // Members can create their own public profile, but cannot self-assign admin status.
+      allow create: if owner(userId)
         && request.resource.data.keys().hasOnly([
           'uid',
           'username',
@@ -344,6 +345,39 @@ service cloud.firestore {
           || request.resource.data.isOwner is bool)
         && request.resource.data.coverUrl is string
         && request.resource.data.coverUrl.size() <= 2000
+        && request.resource.data.updatedAt == request.time;
+
+      // Members may edit normal profile fields, but only the Website Owner can change isAdmin.
+      allow update: if owner(userId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'username', 'usernameLower', 'avatarUrl', 'coverUrl',
+          'studyTimeZone', 'isOwner', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'uid', 'username', 'usernameLower', 'avatarUrl', 'coverUrl', 'updatedAt'
+        ])
+        && request.resource.data.uid == userId
+        && request.resource.data.username is string
+        && request.resource.data.username.size() >= 3
+        && request.resource.data.username.size() <= 20
+        && request.resource.data.usernameLower is string
+        && request.resource.data.avatarUrl is string
+        && request.resource.data.avatarUrl.size() <= 2000
+        && (!('studyTimeZone' in request.resource.data)
+          || (
+            request.resource.data.studyTimeZone is string
+            && request.resource.data.studyTimeZone.size() <= 64
+          ))
+        && (!('isOwner' in request.resource.data)
+          || request.resource.data.isOwner is bool)
+        && request.resource.data.coverUrl is string
+        && request.resource.data.coverUrl.size() <= 2000
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isFantzawyaOwner()
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['isAdmin', 'updatedAt'])
+        && request.resource.data.isAdmin is bool
         && request.resource.data.updatedAt == request.time;
 
       allow update: if isFantzawyaAdmin()
