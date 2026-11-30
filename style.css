@@ -7087,7 +7087,47 @@ body.fai-open:before {
 /* =========================================================
    FANTZAWYA ADMIN PANEL
 ========================================================= */
-.admin-nav-link { color: #d8c7ff !important; }
+/* Keep Admin Panel navigation visually consistent with its sibling links. */
+.side-nav .admin-nav-link {
+    width: 100%;
+    appearance: none;
+    -webkit-appearance: none;
+    padding: 13px 14px;
+    border: 1px solid transparent;
+    border-radius: 11px;
+    background: transparent;
+    color: #9999b1 !important;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: normal;
+    text-align: left;
+    cursor: pointer;
+}
+.side-nav .admin-nav-link:hover {
+    color: #fff !important;
+    background: rgba(139, 92, 246, .13);
+    border-color: rgba(139, 92, 246, .15);
+}
+.side-nav .admin-nav-link span { width: 20px; text-align: center; font-size: 19px; }
+
+.mobile-nav-menu .admin-nav-link {
+    width: 100%;
+    min-width: 0;
+    appearance: none;
+    -webkit-appearance: none;
+    background: rgba(255, 255, 255, .035);
+    color: #c5bfd9 !important;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.mobile-nav-menu .admin-nav-link:hover,
+.mobile-nav-menu .admin-nav-link:focus-visible {
+    color: #e4d8ff !important;
+    border-color: rgba(167, 139, 250, .28);
+    background: rgba(139, 92, 246, .17);
+}
 .admin-nav-link[hidden] { display: none !important; }
 .fantz-admin-overlay {
     position: fixed;
@@ -7177,4 +7217,41 @@ body.fai-open:before {
     .fantz-admin-section { padding: 13px; }
     .fantz-admin-row { align-items: flex-start; }
     .fantz-admin-action { white-space: nowrap; }
+}
+
+
+/* Admin study-time deductions inside the profile history */
+.study-history-row.is-penalty {
+    border-color: rgba(248, 87, 111, .24);
+    background: rgba(248, 87, 111, .065);
+}
+.study-history-row.is-penalty span {
+    color: #ff9aa9;
+}
+.study-history-row.is-penalty strong {
+    color: #ff5d75;
+    font-weight: 850;
+}
+.study-history-row.is-penalty::before {
+    content: "−";
+    flex: 0 0 auto;
+    color: #ff5d75;
+    font-size: 15px;
+    font-weight: 900;
+    margin-right: -5px;
+}
+.study-history-row.is-penalty span {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+@media (max-width: 480px) {
+    .study-history-row {
+        align-items: flex-start;
+        gap: 8px;
+    }
+    .study-history-row.is-penalty strong {
+        white-space: normal;
+        text-align: right;
+    }
 }
