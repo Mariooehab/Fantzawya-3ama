@@ -3158,7 +3158,8 @@ async function startStudySession() {
             startedAt: serverTimestamp(),
             status: "active",
             pausedSeconds: 0,
-            durationSeconds: 0
+            durationSeconds: 0,
+            targetEndAt: timerMode === "until" ? Timestamp.fromMillis(untilEndAtMs) : null
         };
 
         await setDoc(sessionRef, newSession);
