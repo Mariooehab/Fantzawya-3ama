@@ -6979,3 +6979,27 @@ body.fai-open:before {
 .league-invite-picker-option { display:flex; align-items:center; gap:10px; padding:11px 13px; border:1px solid var(--border-color,rgba(255,255,255,.12)); border-radius:12px; cursor:pointer; }
 .league-invite-picker-option input { accent-color:var(--accent,#9b7cff); width:17px; height:17px; }
 .league-invite-picker-send { width:100%; }
+
+
+/* Mandatory application update gate */
+.app-version-gate {
+    position: fixed; inset: 0; z-index: 2147483000; display: grid; place-items: center;
+    padding: 24px; background: radial-gradient(circle at top, rgba(116, 73, 255, .22), transparent 48%), #080812;
+}
+.app-version-gate[hidden] { display: none !important; }
+.app-version-card {
+    width: min(100%, 430px); padding: 34px 26px; text-align: center; border-radius: 26px;
+    border: 1px solid rgba(167, 139, 250, .28); background: rgba(20, 18, 38, .96);
+    box-shadow: 0 24px 90px rgba(0, 0, 0, .5);
+}
+.app-version-logo { width: 104px; height: 104px; object-fit: contain; margin: 0 auto 16px; }
+.app-version-kicker { color: #a78bfa; letter-spacing: .2em; font-size: 11px; font-weight: 800; }
+.app-version-card h1 { color: #fff; font-size: clamp(23px, 5vw, 30px); margin: 12px 0; }
+.app-version-card > p:not(.app-version-kicker) { color: #c7c3d8; line-height: 1.7; }
+.app-version-download, .app-version-retry {
+    display: block; width: 100%; margin-top: 18px; padding: 14px 18px; border: 0; border-radius: 13px;
+    background: linear-gradient(110deg, #8b5cf6, #6d5dfc); color: #fff; font-weight: 900;
+    text-decoration: none; cursor: pointer;
+}
+.app-version-retry { background: rgba(255,255,255,.09); border: 1px solid rgba(255,255,255,.14); }
+.app-version-unavailable { color: #fbbf24 !important; font-size: 13px; }
