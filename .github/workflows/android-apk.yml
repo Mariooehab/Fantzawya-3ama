@@ -43,7 +43,7 @@ jobs:
       - name: Generate Android app icons from Fantzawya logo
         run: |
           mkdir -p assets
-          cp images/F3.png assets/icon.png
+          cp static.png assets/icon.png
           npx capacitor-assets generate --android
 
       - name: Configure release signing and version
