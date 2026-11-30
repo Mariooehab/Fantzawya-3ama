@@ -30,6 +30,8 @@ jobs:
         run: npm install
 
       - name: Prepare web assets
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
         run: npm run android:prepare
 
       - name: Add Android platform
@@ -37,6 +39,12 @@ jobs:
 
       - name: Sync Android project
         run: npx cap sync android
+
+      - name: Generate Android app icons from Fantzawya logo
+        run: |
+          mkdir -p assets
+          cp images/F3.png assets/icon.png
+          npx capacitor-assets generate --android
 
       - name: Configure release signing and version
         env:
