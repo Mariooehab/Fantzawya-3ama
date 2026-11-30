@@ -404,3 +404,7 @@ exports.joinLeague = onCall({ region: 'us-central1' }, async (request) => {
     };
   });
 });
+
+
+
+// ------------------------------------------------------------
