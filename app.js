@@ -4119,12 +4119,10 @@ async function sendMoreStudyRoomInvites() {
     try {
         for (const friendUid of selectedUids) {
             const inviteRef = doc(db, "studyRoomInvites", `${activeStudyRoomId}_${friendUid}`);
-            const existingInvite = await getDoc(inviteRef);
-            if (existingInvite.exists()) {
-                skipped++;
-                continue;
-            }
 
+            // Create a new invite or refresh an existing pending/declined invite.
+            // Do not read a missing invite first: Firestore rules cannot authorize
+            // a read based on senderUid/recipientUid when the document does not exist.
             await setDoc(inviteRef, {
                 roomId: activeStudyRoomId,
                 roomName: room.name || "Study Session",
@@ -4134,7 +4132,7 @@ async function sendMoreStudyRoomInvites() {
                 recipientUid: friendUid,
                 status: "pending",
                 createdAt: serverTimestamp()
-            });
+            }, { merge: true });
             sent++;
         }
 
