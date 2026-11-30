@@ -88,6 +88,30 @@ service cloud.firestore {
       return seconds < 0 ? 0 : seconds;
     }
 
+    function studyRoomParticipantStartMillis(roomId, room, participantUid) {
+      let roomStartMillis = room.startedAt.toMillis();
+      let invitePath = studyRoomInvitePath(roomId, participantUid);
+      let inviteExists = exists(invitePath);
+      let inviteData = inviteExists ? get(invitePath).data : {};
+      let acceptedAt = inviteData.get('respondedAt', room.startedAt);
+
+      return participantUid == room.ownerUid
+        ? roomStartMillis
+        : acceptedAt is timestamp && acceptedAt.toMillis() > roomStartMillis
+          ? acceptedAt.toMillis()
+          : roomStartMillis;
+    }
+
+    function studyRoomParticipantElapsedSeconds(roomId, room, participantUid, endAt) {
+      let roomElapsed = studyRoomElapsedSeconds(room, endAt);
+      let participantOffset = math.floor(
+        (studyRoomParticipantStartMillis(roomId, room, participantUid)
+          - room.startedAt.toMillis()) / 1000
+      );
+      let seconds = roomElapsed - participantOffset;
+      return seconds < 0 ? 0 : seconds;
+    }
+
     function validParticipantEvent(action, participantUid) {
       let event = request.resource.data.lastParticipantEvent;
 
@@ -1149,15 +1173,20 @@ service cloud.firestore {
             && request.resource.data.uid in getAfter(
               /databases/$(database)/documents/studyRooms/$(request.resource.data.roomId)
             ).data.memberUids
-            && request.resource.data.durationSeconds == getAfter(
-              /databases/$(database)/documents/studyRooms/$(request.resource.data.roomId)
-            ).data.finalSeconds
+            && request.resource.data.durationSeconds == studyRoomParticipantElapsedSeconds(
+              request.resource.data.roomId,
+              getAfter(/databases/$(database)/documents/studyRooms/$(request.resource.data.roomId)).data,
+              request.resource.data.uid,
+              getAfter(/databases/$(database)/documents/studyRooms/$(request.resource.data.roomId)).data.endedAt
+            )
             && request.resource.data.mode == getAfter(
               /databases/$(database)/documents/studyRooms/$(request.resource.data.roomId)
             ).data.mode
-            && request.resource.data.startedAt == getAfter(
-              /databases/$(database)/documents/studyRooms/$(request.resource.data.roomId)
-            ).data.startedAt
+            && request.resource.data.startedAt.toMillis() == studyRoomParticipantStartMillis(
+              request.resource.data.roomId,
+              getAfter(/databases/$(database)/documents/studyRooms/$(request.resource.data.roomId)).data,
+              request.resource.data.uid
+            )
             && request.resource.data.endedAt == getAfter(
               /databases/$(database)/documents/studyRooms/$(request.resource.data.roomId)
             ).data.endedAt
@@ -1174,16 +1203,18 @@ service cloud.firestore {
             && request.resource.data.mode == get(
               /databases/$(database)/documents/studyRooms/$(request.resource.data.roomId)
             ).data.mode
-            && request.resource.data.startedAt == get(
-              /databases/$(database)/documents/studyRooms/$(request.resource.data.roomId)
-            ).data.startedAt
+            && request.resource.data.startedAt.toMillis() == studyRoomParticipantStartMillis(
+              request.resource.data.roomId,
+              get(/databases/$(database)/documents/studyRooms/$(request.resource.data.roomId)).data,
+              request.resource.data.uid
+            )
             && request.resource.data.endedAt == request.time
             && math.abs(
               request.resource.data.durationSeconds
-              - studyRoomElapsedSeconds(
-                get(
-                  /databases/$(database)/documents/studyRooms/$(request.resource.data.roomId)
-                ).data,
+              - studyRoomParticipantElapsedSeconds(
+                request.resource.data.roomId,
+                get(/databases/$(database)/documents/studyRooms/$(request.resource.data.roomId)).data,
+                request.resource.data.uid,
                 request.time
               )
             ) <= 2
@@ -1211,16 +1242,18 @@ service cloud.firestore {
             && request.resource.data.mode == get(
               /databases/$(database)/documents/studyRooms/$(request.resource.data.roomId)
             ).data.mode
-            && request.resource.data.startedAt == get(
-              /databases/$(database)/documents/studyRooms/$(request.resource.data.roomId)
-            ).data.startedAt
+            && request.resource.data.startedAt.toMillis() == studyRoomParticipantStartMillis(
+              request.resource.data.roomId,
+              get(/databases/$(database)/documents/studyRooms/$(request.resource.data.roomId)).data,
+              request.resource.data.uid
+            )
             && request.resource.data.endedAt == request.time
             && math.abs(
               request.resource.data.durationSeconds
-              - studyRoomElapsedSeconds(
-                get(
-                  /databases/$(database)/documents/studyRooms/$(request.resource.data.roomId)
-                ).data,
+              - studyRoomParticipantElapsedSeconds(
+                request.resource.data.roomId,
+                get(/databases/$(database)/documents/studyRooms/$(request.resource.data.roomId)).data,
+                request.resource.data.uid,
                 request.time
               )
             ) <= 2
