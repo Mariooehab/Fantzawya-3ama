@@ -3194,6 +3194,19 @@ input:focus {
     background: rgba(245, 197, 66, .12) !important
 }
 
+.admin-tag {
+    border-color: rgba(93, 170, 255, .45);
+    background: linear-gradient(120deg, rgba(65, 145, 255, .2), rgba(64, 205, 220, .12));
+    color: #9ed0ff;
+    box-shadow: 0 0 12px rgba(65, 145, 255, .12)
+}
+
+.admin-profile-badge {
+    color: #9ed0ff !important;
+    border-color: rgba(93, 170, 255, .45) !important;
+    background: rgba(65, 145, 255, .12) !important
+}
+
 .owner-avatar {
     position: relative;
     outline: 2px solid rgba(245, 197, 66, .9);
