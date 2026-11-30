@@ -3665,21 +3665,53 @@ async function fetchStudyRecords(uid) {
     return normalizeStudyRecords(sessionsSnapshot.docs, roomSessionsSnapshot.docs, uid);
 }
 
-function renderStudySessionHistory(container, records, timeZone) {
+function renderStudySessionHistory(container, records, timeZone, penalties = []) {
     if (!container) return;
     container.replaceChildren();
-    if (!records.length) {
+
+    const historyItems = [
+        ...records.map(record => ({
+            type: "session",
+            timestamp: Number(record.endedAtMillis) || 0,
+            record
+        })),
+        ...penalties.map(penalty => {
+            const data = penalty.data || penalty;
+            const createdAt = data.createdAt;
+            const timestamp = typeof createdAt?.toMillis === "function"
+                ? createdAt.toMillis()
+                : (createdAt instanceof Date ? createdAt.getTime() : Date.parse(createdAt || ""));
+            return {
+                type: "penalty",
+                timestamp: Number.isFinite(timestamp) ? timestamp : 0,
+                data
+            };
+        })
+    ].sort((a, b) => b.timestamp - a.timestamp);
+
+    if (!historyItems.length) {
         container.textContent = "No completed study sessions yet.";
         return;
     }
 
-    records.forEach(record => {
+    historyItems.forEach(item => {
         const row = document.createElement("div");
-        row.className = "study-history-row";
+        row.className = "study-history-row" + (item.type === "penalty" ? " is-penalty" : "");
+
         const date = document.createElement("span");
-        date.textContent = formatStudyDate(record.endedAtMillis, timeZone);
         const duration = document.createElement("strong");
-        duration.textContent = formatStudyDuration(record.durationSeconds);
+
+        if (item.type === "penalty") {
+            const reason = String(item.data.reason || "Admin study-time deduction").trim();
+            date.textContent = `${formatStudyDate(item.timestamp, timeZone)} · PENALTY — ${reason}`;
+            duration.textContent = `−${formatStudyDuration(Math.max(0, Math.floor(Number(item.data.durationSeconds) || 0)))}`;
+            duration.setAttribute("aria-label", "Study time deducted");
+            row.title = `Study time deduction: ${reason}`;
+        } else {
+            date.textContent = formatStudyDate(item.record.endedAtMillis, timeZone);
+            duration.textContent = formatStudyDuration(item.record.durationSeconds);
+        }
+
         row.append(date, duration);
         container.append(row);
     });
@@ -3731,7 +3763,12 @@ async function loadStudyStats(uid) {
             const element = document.getElementById(id);
             if (element) element.textContent = String(value);
         });
-        renderStudySessionHistory(document.getElementById("profileStudyHistory"), stats.records, timeZone);
+        renderStudySessionHistory(
+            document.getElementById("profileStudyHistory"),
+            stats.records,
+            timeZone,
+            penaltiesSnapshot.docs.map(item => ({ id: item.id, data: item.data() }))
+        );
         return stats;
     } catch (error) {
         if (auth.currentUser?.uid !== uid) return null;
@@ -3764,6 +3801,7 @@ let studySessionFilter = "all";
 let studyRoomChatSending = false;
 let studyRoomStatsUnsubscribe = null;
 let studySessionStatsUnsubscribe = null;
+let studyPenaltyStatsUnsubscribe = null;
 let studyStatsRefreshTimer = null;
 let activeStudyRoomId = null;
 let activeStudyRoomData = null;
@@ -3902,6 +3940,7 @@ async function initStudyRooms(uid) {
     if (studyInviteUnsubscribe) studyInviteUnsubscribe();
     if (studyRoomStatsUnsubscribe) studyRoomStatsUnsubscribe();
     if (studySessionStatsUnsubscribe) studySessionStatsUnsubscribe();
+    if (studyPenaltyStatsUnsubscribe) studyPenaltyStatsUnsubscribe();
     const refreshStudyStats = () => {
         if (auth.currentUser?.uid !== uid) return;
         if (studyStatsRefreshTimer) clearTimeout(studyStatsRefreshTimer);
@@ -3915,6 +3954,10 @@ async function initStudyRooms(uid) {
         collection(db, "studySessions"),
         where("uid", "==", uid)
     ), refreshStudyStats, error => console.error("Study timer stats sync failed:", error));
+    studyPenaltyStatsUnsubscribe = onSnapshot(query(
+        collection(db, "studyPenalties"),
+        where("uid", "==", uid)
+    ), refreshStudyStats, error => console.error("Study penalty stats sync failed:", error));
     studyRoomUnsubscribe = onSnapshot(query(collection(db, "studyRooms"), where("memberUids", "array-contains", uid)), snap => {
         if (auth.currentUser?.uid !== uid) return;
         const list = document.getElementById("myStudyRoomsList");
@@ -5992,7 +6035,8 @@ function stopAuthenticatedSubscriptions() {
         activeStudyRoomRemovalUnsubscribe,
         studyRoomChatUnsubscribe,
         studyRoomStatsUnsubscribe,
-        studySessionStatsUnsubscribe
+        studySessionStatsUnsubscribe,
+        studyPenaltyStatsUnsubscribe
     ].forEach(unsubscribe => unsubscribe?.());
     studyRoomUnsubscribe = null;
     studyInviteUnsubscribe = null;
@@ -6002,6 +6046,7 @@ function stopAuthenticatedSubscriptions() {
     studyRoomChatUnsubscribe = null;
     studyRoomStatsUnsubscribe = null;
     studySessionStatsUnsubscribe = null;
+    studyPenaltyStatsUnsubscribe = null;
     stopStudyLeaderboardUpdates();
     stopFriendStudyStats();
 
