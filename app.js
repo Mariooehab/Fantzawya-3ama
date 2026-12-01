@@ -6123,7 +6123,8 @@ function stopAuthenticatedSubscriptions() {
         studyRoomChatUnsubscribe,
         studyRoomStatsUnsubscribe,
         studySessionStatsUnsubscribe,
-        studyPenaltyStatsUnsubscribe
+        studyPenaltyStatsUnsubscribe,
+        fantzawyaPublicProfileStatsUnsubscribe
     ].forEach(unsubscribe => unsubscribe?.());
     studyRoomUnsubscribe = null;
     studyInviteUnsubscribe = null;
@@ -6134,6 +6135,8 @@ function stopAuthenticatedSubscriptions() {
     studyRoomStatsUnsubscribe = null;
     studySessionStatsUnsubscribe = null;
     studyPenaltyStatsUnsubscribe = null;
+    fantzawyaPublicProfileStatsUnsubscribe = null;
+    fantzawyaPublicProfileStatsWatchedUid = null;
     stopStudyLeaderboardUpdates();
     stopFriendStudyStats();
 
@@ -6175,6 +6178,8 @@ let fantzawyaAdminPanel = null;
 let fantzawyaAdminPanelLoading = false;
 let fantzawyaStudyPenaltyUnsubscribe = null;
 let fantzawyaStudyPenaltyWatchedUid = null;
+let fantzawyaPublicProfileStatsUnsubscribe = null;
+let fantzawyaPublicProfileStatsWatchedUid = null;
 
 function fantzawyaApplyProfileRole(user = auth.currentUser) {
     const role = isOwnerAccount(user) ? "owner" : fantzawyaAdminRole;
@@ -6669,6 +6674,29 @@ async function fantzawyaOpenAdminPanelRefresh() {
     await fantzawyaOpenAdminPanel();
 }
 
+function fantzawyaWatchOwnPublicStudyProfile(uid) {
+    if (fantzawyaPublicProfileStatsWatchedUid === uid) return;
+    fantzawyaPublicProfileStatsUnsubscribe?.();
+    fantzawyaPublicProfileStatsUnsubscribe = null;
+    fantzawyaPublicProfileStatsWatchedUid = uid;
+    if (!uid) return;
+
+    fantzawyaPublicProfileStatsUnsubscribe = onSnapshot(
+        doc(db, "publicProfiles", uid),
+        snapshot => {
+            if (auth.currentUser?.uid !== uid || !snapshot.exists()) return;
+            const data = snapshot.data() || {};
+            currentProfile = {
+                ...(currentProfile || {}),
+                studyTimeCreditSeconds: Math.max(0, Math.floor(Number(data.studyTimeCreditSeconds) || 0)),
+                studyTimePenaltySeconds: Math.max(0, Math.floor(Number(data.studyTimePenaltySeconds) || 0))
+            };
+            loadStudyStats(uid);
+        },
+        error => console.error("Public profile study-time listener failed:", error)
+    );
+}
+
 function fantzawyaWatchOwnStudyPenalties(uid) {
     if (fantzawyaStudyPenaltyWatchedUid === uid) return;
     fantzawyaStudyPenaltyUnsubscribe?.();
@@ -6692,9 +6720,11 @@ onAuthStateChanged(auth, user => {
     });
     if (!user) {
         fantzawyaWatchOwnStudyPenalties(null);
+        fantzawyaWatchOwnPublicStudyProfile(null);
         fantzawyaAdminPanel && (fantzawyaAdminPanel.hidden = true);
     } else {
         fantzawyaWatchOwnStudyPenalties(user.uid);
+        fantzawyaWatchOwnPublicStudyProfile(user.uid);
     }
 });
 
