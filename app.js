@@ -624,6 +624,22 @@ async function loadDashboard(user, fallbackUsername = "") {
     });
     if (auth.currentUser?.uid !== user.uid || activeAuthUid !== user.uid) return false;
 
+    // Restore admin-managed study-time balances from publicProfiles on every login.
+    // The private users/{uid} profile does not contain these fields.
+    const timeBalanceSnapshot = await runFirestoreOperation(
+        "read publicProfiles/{uid} study-time balances",
+        () => getDoc(doc(db, "publicProfiles", user.uid))
+    );
+    if (timeBalanceSnapshot.exists()) {
+        const timeBalanceData = timeBalanceSnapshot.data() || {};
+        currentProfile = {
+            ...currentProfile,
+            studyTimeCreditSeconds: Math.max(0, Math.floor(Number(timeBalanceData.studyTimeCreditSeconds) || 0)),
+            studyTimePenaltySeconds: Math.max(0, Math.floor(Number(timeBalanceData.studyTimePenaltySeconds) || 0))
+        };
+    }
+    if (auth.currentUser?.uid !== user.uid || activeAuthUid !== user.uid) return false;
+
     const username = profile.username || "User";
     const email = profile.email || user.email || "";
     const xp = Number(profile.xp) || 0;
