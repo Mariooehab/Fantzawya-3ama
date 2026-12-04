@@ -1,5 +1,7 @@
 {
-  "functions": { "source": "functions" },
   "firestore": { "rules": "firestore.rules" },
-  "hosting": { "public": ".", "ignore": ["firebase.json", "**/.*", "**/node_modules/**", "cloudflare-worker/**"] }
+  "hosting": {
+    "public": ".",
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**", "cloudflare-worker/**"]
+  }
 }
