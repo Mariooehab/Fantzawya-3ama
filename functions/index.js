@@ -30,20 +30,47 @@ exports.recordCompletedStudyRoom = onDocumentUpdated({
   if (!memberUids.includes(room.ownerUid)) {
     throw new Error(`Completed study room ${event.params.roomId} is missing its owner from memberUids.`);
   }
+
+  const roomId = event.params.roomId;
   const completedAt = room.endedAt || event.data.after.updateTime;
-  for (let i = 0; i < memberUids.length; i += 400) {
-    const batch = adminDb.batch();
-    memberUids.slice(i, i + 400).forEach(uid => {
-      batch.set(adminDb.collection('studyRoomCompletions').doc(`${event.params.roomId}_${uid}`), {
-        roomId: event.params.roomId,
+  const completedAtMillis = timestampMillis(completedAt);
+  if (!completedAtMillis) {
+    throw new Error(`Completed study room ${roomId} has an invalid endedAt timestamp.`);
+  }
+
+  // Store a separate duration for every participant. Late joiners start at
+  // their accepted invite's respondedAt, not at the room's original start.
+  await Promise.all(memberUids.map(async (uid) => {
+    const completionRef = adminDb.collection('studyRoomCompletions').doc(`${roomId}_${uid}`);
+    const inviteRef = adminDb.collection('studyRoomInvites').doc(`${roomId}_${uid}`);
+    await adminDb.runTransaction(async (transaction) => {
+      const isCreator = uid === (room.createdByUid || room.ownerUid);
+      const [completionSnapshot, inviteSnapshot] = await Promise.all([
+        transaction.get(completionRef),
+        isCreator ? Promise.resolve(null) : transaction.get(inviteRef)
+      ]);
+      // A participant who already left/kicked has a finalized completion.
+      // Never overwrite it when the room-level completion trigger runs.
+      if (completionSnapshot.exists) return;
+
+      const inviteData = inviteSnapshot?.exists ? inviteSnapshot.data() : null;
+      const participantStartedAtMillis = getParticipantStartMillis(room, uid, inviteData);
+      const durationSeconds = getParticipantElapsedSeconds(
+        room, participantStartedAtMillis, completedAtMillis
+      );
+      if (!participantStartedAtMillis || durationSeconds <= 0) return;
+
+      transaction.set(completionRef, {
+        roomId,
         uid,
-        durationSeconds: room.finalSeconds,
+        durationSeconds,
         mode: room.mode,
+        startedAt: Timestamp.fromMillis(participantStartedAtMillis),
+        endedAt: completedAt,
         completedAt
       });
     });
-    await batch.commit();
-  }
+  }));
 });
 
 function timestampMillis(value) {
@@ -52,21 +79,45 @@ function timestampMillis(value) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function getRoomElapsedSeconds(room, nowMillis) {
+function getParticipantStartMillis(room, uid, inviteData = null) {
+  const roomStartedAt = timestampMillis(room?.startedAt);
+  if (!roomStartedAt) return 0;
+
+  const originalCreatorUid = room?.createdByUid || room?.ownerUid;
+  if (uid === originalCreatorUid) return roomStartedAt;
+
+  const acceptedAt = timestampMillis(inviteData?.respondedAt);
+  return acceptedAt > roomStartedAt ? acceptedAt : roomStartedAt;
+}
+
+function getParticipantElapsedSeconds(room, participantStartedAtMillis, endMillis) {
   if (!['stopwatch', 'countdown', 'until'].includes(room.mode)) {
     throw new HttpsError('failed-precondition', 'The session timer mode is invalid.');
   }
-  const startedAt = timestampMillis(room.startedAt);
-  if (!startedAt) throw new HttpsError('failed-precondition', 'The session start time is not available yet.');
-  let endedAt = nowMillis;
+  if (!participantStartedAtMillis || !Number.isFinite(endMillis)) return 0;
+
+  const roomStartedAt = timestampMillis(room.startedAt);
+  if (!roomStartedAt) throw new HttpsError('failed-precondition', 'The session start time is not available yet.');
+
+  let effectiveEndMillis = endMillis;
   if (room.mode === 'countdown') {
-    endedAt = Math.min(endedAt, startedAt + Math.max(0, Number(room.durationSeconds) || 0) * 1000);
+    effectiveEndMillis = Math.min(
+      effectiveEndMillis,
+      roomStartedAt + Math.max(0, Number(room.durationSeconds) || 0) * 1000
+    );
   } else if (room.mode === 'until') {
     const targetEndAt = timestampMillis(room.targetEndAt);
     if (!targetEndAt) throw new HttpsError('failed-precondition', 'The session end time is invalid.');
-    endedAt = Math.min(endedAt, targetEndAt);
+    effectiveEndMillis = Math.min(effectiveEndMillis, targetEndAt);
   }
-  return Math.max(0, Math.floor((endedAt - startedAt) / 1000));
+
+  return Math.max(0, Math.floor((effectiveEndMillis - participantStartedAtMillis) / 1000));
+}
+
+function getRoomElapsedSeconds(room, nowMillis) {
+  const roomStartedAt = timestampMillis(room?.startedAt);
+  if (!roomStartedAt) throw new HttpsError('failed-precondition', 'The session start time is not available yet.');
+  return getParticipantElapsedSeconds(room, roomStartedAt, nowMillis);
 }
 
 exports.manageStudyRoom = onCall({ region: 'us-central1' }, async (request) => {
@@ -170,9 +221,13 @@ exports.manageStudyRoom = onCall({ region: 'us-central1' }, async (request) => {
       const completionRef = room.status === 'active'
         ? adminDb.collection('studyRoomCompletions').doc(`${roomId}_${uid}`)
         : null;
-      const [profileSnapshot, completionSnapshot] = await Promise.all([
+      const inviteRef = uid === (room.createdByUid || room.ownerUid)
+        ? null
+        : adminDb.collection('studyRoomInvites').doc(`${roomId}_${uid}`);
+      const [profileSnapshot, completionSnapshot, inviteSnapshot] = await Promise.all([
         profileRef ? transaction.get(profileRef) : Promise.resolve(null),
-        completionRef ? transaction.get(completionRef) : Promise.resolve(null)
+        completionRef ? transaction.get(completionRef) : Promise.resolve(null),
+        inviteRef ? transaction.get(inviteRef) : Promise.resolve(null)
       ]);
 
       const revision = (Number(room.participantEventRevision) || 0) + 1;
@@ -195,16 +250,20 @@ exports.manageStudyRoom = onCall({ region: 'us-central1' }, async (request) => {
       }
 
       if (completionRef && !completionSnapshot.exists) {
-        const durationSeconds = getRoomElapsedSeconds(room, nowMillis);
+        const inviteData = inviteSnapshot?.exists ? inviteSnapshot.data() : null;
+        const participantStartedAtMillis = getParticipantStartMillis(room, uid, inviteData);
+        const durationSeconds = getParticipantElapsedSeconds(
+          room, participantStartedAtMillis, nowMillis
+        );
         if (durationSeconds > 0) {
           transaction.set(completionRef, {
             roomId,
             uid,
             durationSeconds,
             mode: room.mode,
-            startedAt: room.startedAt,
+            startedAt: Timestamp.fromMillis(participantStartedAtMillis),
             endedAt: now,
-            createdAt: now
+            completedAt: now
           });
         }
       }
@@ -232,7 +291,13 @@ exports.manageStudyRoom = onCall({ region: 'us-central1' }, async (request) => {
       const completionRef = room.status === 'active'
         ? adminDb.collection('studyRoomCompletions').doc(`${roomId}_${targetUid}`)
         : null;
-      const completionSnapshot = completionRef ? await transaction.get(completionRef) : null;
+      const inviteRef = targetUid === (room.createdByUid || room.ownerUid)
+        ? null
+        : adminDb.collection('studyRoomInvites').doc(`${roomId}_${targetUid}`);
+      const [completionSnapshot, inviteSnapshot] = await Promise.all([
+        completionRef ? transaction.get(completionRef) : Promise.resolve(null),
+        inviteRef ? transaction.get(inviteRef) : Promise.resolve(null)
+      ]);
       const revision = (Number(room.participantEventRevision) || 0) + 1;
       transaction.update(roomRef, {
         memberUids: remainingMembers,
@@ -248,16 +313,20 @@ exports.manageStudyRoom = onCall({ region: 'us-central1' }, async (request) => {
         createdAt: now
       });
       if (completionRef && !completionSnapshot.exists) {
-        const durationSeconds = getRoomElapsedSeconds(room, nowMillis);
+        const inviteData = inviteSnapshot?.exists ? inviteSnapshot.data() : null;
+        const participantStartedAtMillis = getParticipantStartMillis(room, targetUid, inviteData);
+        const durationSeconds = getParticipantElapsedSeconds(
+          room, participantStartedAtMillis, nowMillis
+        );
         if (durationSeconds > 0) {
           transaction.set(completionRef, {
             roomId,
             uid: targetUid,
             durationSeconds,
             mode: room.mode,
-            startedAt: room.startedAt,
+            startedAt: Timestamp.fromMillis(participantStartedAtMillis),
             endedAt: now,
-            createdAt: now
+            completedAt: now
           });
         }
       }
