@@ -1524,7 +1524,10 @@ service cloud.firestore {
         && request.resource.data.reason.size() > 0
         && request.resource.data.reason.size() <= 500
         && request.resource.data.issuedBy == request.auth.uid
-        && request.resource.data.issuedByRole in ['owner', 'admin']
+        && (
+          (isFantzawyaOwner() && request.resource.data.issuedByRole == 'owner')
+          || (!isFantzawyaOwner() && request.resource.data.issuedByRole == 'admin')
+        )
         && request.resource.data.createdAt is timestamp
         && request.resource.data.updatedAt == request.time
         && (
