@@ -7071,3 +7071,39 @@ scrollbar-color: #6546a5 #0b0a14;
     letter-spacing: .7px;
 }
 .friend-profile-ban-status[hidden] { display: none !important; }
+
+
+/* Image loading: real IMG elements allow browser lazy-loading and async decoding. */
+.profile-image-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    border: 0;
+    border-radius: inherit;
+    object-fit: cover;
+    object-position: center;
+    pointer-events: none;
+}
+.avatar,
+.friend-avatar,
+.profile-avatar,
+.profile-cover,
+.friend-profile-cover,
+.friend-profile-avatar {
+    position: relative;
+    overflow: hidden;
+}
+.owner-avatar::after {
+    z-index: 2;
+}
+#page-profile .profile-cover::after {
+    z-index: 1;
+}
+#page-profile .profile-cover .cover-label {
+    z-index: 2;
+}
