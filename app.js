@@ -832,24 +832,53 @@ async function offerOwnerFriendPrompt(user) {
 }
 
 /* PROFILE + FRIENDS */
+function setProfileImage(element, url, {
+    alt = "",
+    loading = "lazy",
+    priority = "low"
+} = {}) {
+    if (!element) return;
+    element.querySelectorAll(":scope > .profile-image-layer").forEach(image => image.remove());
+    const safeUrl = typeof url === "string" ? url.trim() : "";
+    if (!safeUrl) return;
+
+    const image = document.createElement("img");
+    image.className = "profile-image-layer";
+    image.src = safeUrl;
+    image.alt = alt;
+    image.loading = loading;
+    image.decoding = "async";
+    image.fetchPriority = priority;
+    image.addEventListener("error", () => {
+        image.remove();
+        element.classList.remove("has-photo");
+    }, { once: true });
+    element.append(image);
+    element.classList.add("has-photo");
+}
+
 function applyAvatar(url, fallbackInitial) {
     ["sidebarAvatar", "topbarAvatar", "profileAvatar"].forEach(id => {
         const element = document.getElementById(id);
         if (!element) return;
-        element.textContent = "";
-        element.style.backgroundImage = url ? `url("${url.replace(/["\\]/g, "")}")` : "";
-        element.style.backgroundSize = "cover";
-        element.style.backgroundPosition = "center";
+        element.textContent = url ? "" : (fallbackInitial || "U");
+        element.style.backgroundImage = "none";
         element.style.backgroundColor = "#5540a0";
-        if (!url) element.textContent = fallbackInitial || "U";
+        element.classList.remove("has-photo");
+        setProfileImage(element, url, {
+            alt: id === "profileAvatar" ? "Profile photo" : "",
+            loading: "eager",
+            priority: id === "profileAvatar" ? "high" : "low"
+        });
     });
 }
 
 function applyCover(url) {
     const cover = document.getElementById("profileCover");
     if (!cover) return;
-    cover.style.backgroundImage = url ? `linear-gradient(90deg, rgba(8,8,20,.25), rgba(8,8,20,.05)), url("${url.replace(/["\\]/g, "")}")` : "";
+    cover.style.backgroundImage = "";
     cover.classList.toggle("has-cover", Boolean(url));
+    setProfileImage(cover, url, { alt: "Profile cover photo", loading: "eager", priority: "high" });
 }
 
 function setInlineStatus(id, text, error = false) {
@@ -2362,8 +2391,8 @@ async function searchFriend() {
         const person = found.data();
         const card = document.createElement("div"); card.className = "friend-person-row";
         const avatar = document.createElement("div"); avatar.className = "friend-avatar";
-        if (person.avatarUrl) { avatar.style.backgroundImage = `url("${person.avatarUrl}")`; avatar.classList.add("has-photo"); }
-        else avatar.textContent = (person.username || "U").charAt(0).toUpperCase();
+        avatar.textContent = (person.username || "U").charAt(0).toUpperCase();
+        setProfileImage(avatar, person.avatarUrl, { alt: "", loading: "lazy", priority: "low" });
         const name = document.createElement("strong"); name.textContent = person.username;
         if (person.isOwner === true) appendOwnerTag(name, "👑 OWNER");
         else if (person.isAdmin === true) appendOwnerTag(name, "🛡️ ADMIN", "admin-tag");
@@ -2469,8 +2498,8 @@ async function loadFriends(uid) {
             const row = document.createElement("div"); row.className = "friend-list-row friend-profile-row";
             const identity = document.createElement("button"); identity.type = "button"; identity.className = "friend-profile-open";
             const avatar = document.createElement("div"); avatar.className = "friend-avatar";
-            if (person.avatarUrl) { avatar.style.backgroundImage = `url("${String(person.avatarUrl).replace(/["\\]/g, "")}")`; avatar.classList.add("has-photo"); }
-            else avatar.textContent = (person.username || "U").charAt(0).toUpperCase();
+            avatar.textContent = (person.username || "U").charAt(0).toUpperCase();
+            setProfileImage(avatar, person.avatarUrl, { alt: "", loading: "lazy", priority: "low" });
             const details = document.createElement("span"); details.className = "friend-identity-text";
             const label = document.createElement("strong"); label.textContent = person.username || "Friend";
             if (person.isOwner === true) appendOwnerTag(label, "👑 OWNER");
@@ -2606,11 +2635,13 @@ async function openFriendProfile(person, favorite) {
     const modal = ensureFriendProfileModal();
     modal.hidden = false;
     const cover = document.getElementById("friendProfileCover");
-    cover.style.backgroundImage = person.coverUrl ? `url("${String(person.coverUrl).replace(/["\\]/g, "")}")` : "";
+    cover.style.backgroundImage = "";
     cover.classList.toggle("has-cover", !!person.coverUrl);
+    setProfileImage(cover, person.coverUrl, { alt: "Member cover photo", loading: "eager", priority: "high" });
     const avatar = document.getElementById("friendProfileAvatar");
-    avatar.style.backgroundImage = person.avatarUrl ? `url("${String(person.avatarUrl).replace(/["\\]/g, "")}")` : "";
-    avatar.textContent = person.avatarUrl ? "" : (person.username || "U").charAt(0).toUpperCase();
+    avatar.textContent = (person.username || "U").charAt(0).toUpperCase();
+    avatar.style.backgroundImage = "none";
+    setProfileImage(avatar, person.avatarUrl, { alt: "Member profile photo", loading: "eager", priority: "high" });
     const friendName = document.getElementById("friendProfileName");
     friendName.textContent = person.username || "Friend";
     friendName.querySelectorAll(".owner-tag").forEach(tag => tag.remove());
