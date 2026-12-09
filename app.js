@@ -1,4 +1,7 @@
 import { auth, db } from "./firebase.js";
+import { initBacklog } from "./backlog.js";
+
+const backlogController = initBacklog(auth, db);
 import {
     calculateStudyStatistics,
     formatStudyDate,
@@ -66,17 +69,18 @@ const examDateInput = document.getElementById("examDate");
 
 /* PAGE NAVIGATION */
 function showPage(pageName) {
-    const validPages = ["overview", "study", "prayers", "exams", "challenges", "leaderboard", "friends", "league", "todo", "profile"];
+    const validPages = ["overview", "study", "prayers", "exams", "challenges", "leaderboard", "friends", "league", "todo", "backlog", "profile"];
     const canOpenPrayerPage = pageName !== "prayers" || currentProfile?.religion === "muslim";
     const selected = validPages.includes(pageName) && canOpenPrayerPage ? pageName : "overview";
     document.querySelectorAll(".app-page").forEach(page => page.classList.toggle("active", page.dataset.page === selected));
     document.querySelectorAll("[data-page]").forEach(link => link.classList.toggle("active", link.dataset.page === selected));
-    const titles = { overview: "Dashboard", study: "Study Timer", prayers: "Prayers", exams: "Exam Countdown", challenges: "Study Session", leaderboard: "All-time Leaderboard", friends: "Friends", league: "Study League", todo: "To-do & Notes", profile: "My Profile" };
+    const titles = { overview: "Dashboard", study: "Study Timer", prayers: "Prayers", exams: "Exam Countdown", challenges: "Study Session", leaderboard: "All-time Leaderboard", friends: "Friends", league: "Study League", todo: "To-do & Notes", backlog: "المتراكم", profile: "My Profile" };
     const heading = document.querySelector(".topbar h2");
     if (heading) heading.textContent = titles[selected];
     if (history.replaceState) history.replaceState(null, "", `#${selected}`);
     window.scrollTo({ top: 0, behavior: "smooth" });
     if (selected === "prayers") updatePrayerPage();
+    if (selected === "backlog") backlogController.load();
 }
 document.querySelectorAll(".nav-link[data-page], .mobile-nav-link[data-page]").forEach(link => {
     link.addEventListener("click", event => {
