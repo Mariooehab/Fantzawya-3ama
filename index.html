@@ -92,6 +92,7 @@
                 <a class="nav-link" data-page="friends" href="#friends"><span>♧</span> Friends</a>
                 <a class="nav-link" data-page="league" href="#league"><span>🏆</span> League</a>
                 <a class="nav-link" data-page="todo" href="#todo"><span>☑</span> To-do & Notes</a>
+                <a class="nav-link" data-page="backlog" href="#backlog"><span>📚</span> المتراكم</a>
                 <a class="nav-link" data-page="profile" href="#profile"><span>◉</span> My Profile</a>
                 <button class="nav-link admin-nav-link" id="adminPanelButton" type="button" hidden><span>👑</span> Admin Panel</button>
             </nav>
@@ -671,6 +672,52 @@
                             <h4>My tasks</h4><span class="panel-icon">☑</span>
                         </div>
                         <div id="todoList" class="friends-list">Loading your tasks...</div>
+                    </div>
+                </section>
+            </section>
+            <section class="app-page" data-page="backlog" id="page-backlog">
+                <section class="community-section backlog-section">
+                    <div class="section-heading">
+                        <div><span class="section-kicker">CATCH UP • ONE LESSON AT A TIME</span><h3>المتراكم</h3></div>
+                        <span class="community-caption">ORGANIZE • TRACK • FINISH</span>
+                    </div>
+                    <p class="community-description">رتّب المواد والحصص اللي متراكمة عليك، وتابع إنجازك لحد ما تخلصها كلها.</p>
+                    <div id="backlogSetup" class="backlog-setup" hidden>
+                        <article class="panel backlog-setup-panel">
+                            <div class="backlog-step">01 / YOUR STUDY TRACK</div>
+                            <h4>خلّينا نجهز المتراكم بتاعك</h4>
+                            <p class="panel-description">اختار الشعبة ونظام التعليم، وهنجهزلك المواد الأساسية تلقائيًا.</p>
+                            <label for="backlogTrackSelect">الشعبة</label>
+                            <select id="backlogTrackSelect" class="backlog-field"><option value="literary">أدبي</option><option value="scientific">علمي</option></select>
+                            <div id="backlogScienceFields" hidden>
+                                <label for="backlogScienceSelect">تخصص العلمي</label>
+                                <select id="backlogScienceSelect" class="backlog-field"><option value="science_biology">علمي علوم</option><option value="science_math">علمي رياضة</option></select>
+                            </div>
+                            <label for="backlogLanguageSelect">نظام التعليم</label>
+                            <select id="backlogLanguageSelect" class="backlog-field"><option value="arabic">عربي</option><option value="languages">لغات</option></select>
+                            <button class="community-action-btn" id="backlogSaveSetupBtn" type="button">جهّز المواد</button>
+                            <p class="community-note" id="backlogSetupStatus" role="status"></p>
+                        </article>
+                    </div>
+                    <div id="backlogDashboard" hidden>
+                        <article class="panel backlog-progress-panel">
+                            <div class="backlog-progress-top"><div><span class="backlog-step">YOUR PROGRESS</span><h4>إنجاز المتراكم</h4></div><strong id="backlogPercent">0%</strong></div>
+                            <div class="backlog-progress-track"><span id="backlogProgressFill"></span></div>
+                            <div class="backlog-progress-meta"><span id="backlogCompletedCount">0 حصة خلصت</span><span id="backlogRemainingCount">0 حصة متبقية</span></div>
+                        </article>
+                        <div class="backlog-subjects-heading"><div><h4>المواد بتاعتك</h4><p>ضيف كل حصة متراكمة واعمل عليها علامة صح لما تخلصها.</p></div><span id="backlogSubjectCount" class="backlog-subject-count">0 مواد</span></div>
+                        <div id="backlogSubjectsGrid" class="backlog-subjects-grid"></div>
+                        <article class="panel backlog-add-subject-panel">
+                            <div class="panel-heading"><h4>＋ إضافة مادة فرعية</h4><span class="panel-icon">✦</span></div>
+                            <p class="panel-description">زي الألماني والفرنساوي والإيطالي والدين والتربية الوطنية، أو اكتب مادة من عندك.</p>
+                            <div class="backlog-add-subject-controls">
+                                <select id="backlogExtraSubjectSelect" class="backlog-field"><option value="">اختار مادة جاهزة...</option></select>
+                                <input id="backlogCustomSubjectInput" class="backlog-field" maxlength="50" placeholder="أو اكتب اسم مادة جديدة">
+                                <button class="community-action-btn" id="backlogAddSubjectBtn" type="button">إضافة المادة</button>
+                            </div>
+                            <p id="backlogStatus" class="community-note" role="status"></p>
+                        </article>
+                        <button class="backlog-reset-link" id="backlogEditSetupBtn" type="button">تغيير الشعبة أو نظام التعليم</button>
                     </div>
                 </section>
             </section>
