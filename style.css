@@ -6947,3 +6947,48 @@ scrollbar-color: #6546a5 #0b0a14;
 .study-history-row.is-credit span { color: #9be8b8; }
 .study-history-row.is-credit strong { color: #43d17d; font-weight: 850; }
 .fantz-admin-action.is-credit { border-color: rgba(54, 211, 122, .35); background: rgba(35, 160, 91, .16); color: #68e69b; }
+
+
+/* PERSONAL BACKLOG TRACKER */
+#page-backlog .backlog-setup { max-width:680px; margin:18px auto; }
+#page-backlog .backlog-setup-panel, #page-backlog .backlog-progress-panel, #page-backlog .backlog-add-subject-panel { padding:22px; }
+.backlog-step { color:#a78bfa; font-size:10px; font-weight:900; letter-spacing:1.6px; }
+.backlog-setup-panel h4, .backlog-progress-top h4 { margin:8px 0; font-size:20px; }
+.backlog-field { display:block; width:100%; min-width:0; margin:8px 0 16px; padding:13px 14px; border:1px solid var(--border); border-radius:11px; color:#fff; background:#101020; font:inherit; }
+.backlog-progress-top { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+.backlog-progress-top>strong { color:#c4a8ff; font-size:clamp(30px,6vw,44px); font-weight:900; }
+.backlog-progress-track, .backlog-subject-meter { height:10px; overflow:hidden; border-radius:999px; background:rgba(255,255,255,.08); }
+.backlog-progress-track { margin:14px 0 10px; }
+.backlog-progress-track>span, .backlog-subject-meter>span { display:block; height:100%; width:0; border-radius:inherit; background:linear-gradient(90deg,#7c3aed,#b794ff); transition:width .25s ease; }
+.backlog-progress-meta { display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; color:var(--muted); font-size:11px; }
+.backlog-subjects-heading { display:flex; justify-content:space-between; align-items:end; gap:12px; margin:26px 0 14px; }
+.backlog-subjects-heading h4 { margin:0 0 5px; font-size:18px; }
+.backlog-subjects-heading p { margin:0; color:var(--muted); font-size:12px; }
+.backlog-subject-count { color:#b9a0ff; font-size:11px; font-weight:800; }
+.backlog-subjects-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.backlog-subject-card { min-width:0; padding:17px; border:1px solid rgba(167,139,250,.16); border-radius:16px; background:linear-gradient(145deg,rgba(30,27,53,.94),rgba(15,16,31,.96)); box-shadow:0 12px 28px rgba(0,0,0,.13); }
+.backlog-subject-header { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:14px; }
+.backlog-subject-header h4 { margin:0 0 4px; font-size:16px; }
+.backlog-subject-header small { color:var(--muted); font-size:10px; }
+.backlog-remove-subject, .backlog-reset-link { border:0; color:#c3b3e8; background:transparent; font:inherit; font-size:10px; cursor:pointer; }
+.backlog-subject-meter { height:6px; margin-bottom:6px; }
+.backlog-subject-count { display:block; margin-bottom:12px; text-align:right; }
+.backlog-add-lesson { display:flex; gap:7px; margin-bottom:12px; }
+.backlog-add-lesson input { flex:1; min-width:0; padding:10px 11px; border:1px solid var(--border); border-radius:10px; color:#fff; background:rgba(5,7,18,.62); font:inherit; font-size:12px; }
+.backlog-add-lesson button { width:40px; flex:0 0 40px; border:1px solid rgba(167,139,250,.28); border-radius:10px; color:#fff; background:rgba(139,92,246,.2); font-size:20px; cursor:pointer; }
+.backlog-lesson-list { display:grid; gap:7px; }
+.backlog-lesson-row { display:flex; align-items:center; gap:9px; min-width:0; padding:8px; border-radius:10px; background:rgba(255,255,255,.035); }
+.backlog-lesson-row>span { flex:1; min-width:0; overflow-wrap:anywhere; color:#eeeaf8; font-size:12px; }
+.backlog-lesson-row.is-done>span { color:#89849a; text-decoration:line-through; }
+.backlog-lesson-check { width:23px; height:23px; flex:0 0 23px; border:1px solid rgba(167,139,250,.5); border-radius:7px; color:#fff; background:transparent; font-weight:900; cursor:pointer; }
+.backlog-lesson-row.is-done .backlog-lesson-check { border-color:#7c3aed; background:#7c3aed; }
+.backlog-remove-lesson { border:0; color:#8f899f; background:transparent; font-size:19px; cursor:pointer; }
+.backlog-empty-lessons { margin:0; color:var(--muted); font-size:11px; text-align:center; padding:9px 0; }
+.backlog-add-subject-panel { margin-top:18px; }
+.backlog-add-subject-controls { display:grid; grid-template-columns:1fr 1fr auto; align-items:center; gap:10px; }
+.backlog-add-subject-controls .backlog-field { margin:0; }
+.backlog-add-subject-controls .community-action-btn { white-space:nowrap; }
+#backlogStatus, #backlogSetupStatus { min-height:16px; margin-top:10px; }
+.backlog-reset-link { display:block; margin:16px auto 0; padding:8px; color:var(--muted); text-decoration:underline; }
+@media(max-width:760px) { .backlog-subjects-grid { grid-template-columns:1fr; } .backlog-add-subject-controls { grid-template-columns:1fr; } .backlog-add-subject-controls .community-action-btn { width:100%; } }
+@media(max-width:480px) { #page-backlog .backlog-setup-panel, #page-backlog .backlog-progress-panel, #page-backlog .backlog-add-subject-panel { padding:16px; } .backlog-subjects-heading { align-items:flex-start; } }
