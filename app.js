@@ -532,6 +532,35 @@ loginForm.addEventListener("submit", async event => {
 
 
 /* DASHBOARD */
+let accountBanUnsubscribe = null;
+let accountBanHandledUid = null;
+
+function watchAccountBan(user) {
+    accountBanUnsubscribe?.();
+    accountBanUnsubscribe = onSnapshot(doc(db, "userBans", user.uid), async snapshot => {
+        if (auth.currentUser?.uid !== user.uid || !snapshot.exists()) return;
+        const ban = snapshot.data() || {};
+        const expiresAt = ban.expiresAt?.toMillis?.() || 0;
+        const activeBan = ban.active === true && (ban.permanent === true || expiresAt > Date.now());
+        if (!activeBan || accountBanHandledUid === user.uid) return;
+        accountBanHandledUid = user.uid;
+        dashboard.hidden = true;
+        mobileNav.hidden = true;
+        authContainer.hidden = true;
+        const untilText = ban.permanent === true
+            ? "This ban is permanent."
+            : "Ban ends: " + new Date(expiresAt).toLocaleString();
+        const reasonText = String(ban.reason || "No reason was provided.");
+        try { await signOut(auth); } catch (error) { console.error("Could not sign out banned member:", error); }
+        await showAppPopup(
+            "Your account has been banned from Fantzawya 3ama.\n\nReason: " + reasonText + "\n\n" + untilText,
+            { error: true, title: "ACCOUNT BANNED", okLabel: "CLOSE" }
+        );
+        accountBanHandledUid = null;
+        authContainer.hidden = false;
+    }, error => console.error("Account ban listener failed:", error));
+}
+
 async function loadDashboard(user, fallbackUsername = "") {
     if (!user || auth.currentUser?.uid !== user.uid) return false;
 
@@ -710,6 +739,7 @@ async function loadDashboard(user, fallbackUsername = "") {
     dashboard.hidden = false;
     mobileNav.hidden = false;
     dashboardLoadedUid = user.uid;
+    watchAccountBan(user);
     showPage(location.hash.replace("#", "") || "overview");
     const runForCurrentUser = (name, task) => runDashboardFeature(name, async () => {
         if (auth.currentUser?.uid === user.uid) return task();
@@ -2592,10 +2622,10 @@ async function openFriendProfile(person, favorite) {
     const addFriendButton = document.getElementById("friendProfileAdd");
     const favoriteButton = document.getElementById("friendProfileFavorite");
     const removeFriendButton = document.getElementById("friendProfileRemove");
-    const isLeaderboardVisitor = favorite === null;
+    const isLeaderboardVisitor = favorite === null && person.uid !== auth.currentUser?.uid;
     addFriendButton.hidden = !isLeaderboardVisitor;
-    favoriteButton.hidden = isLeaderboardVisitor;
-    removeFriendButton.hidden = isLeaderboardVisitor;
+    favoriteButton.hidden = favorite === null || person.uid === auth.currentUser?.uid;
+    removeFriendButton.hidden = favorite === null || person.uid === auth.currentUser?.uid;
     addFriendButton.onclick = () => sendFriendRequest(person, addFriendButton);
     const statsBox = document.getElementById("friendProfileStats");
     statsBox.textContent = "Loading study statistics...";
@@ -6990,6 +7020,8 @@ onAuthStateChanged(auth, async user => {
         if (dashboardLoadedUid === user.uid) return;
         await loadDashboard(user);
     } else {
+        accountBanUnsubscribe?.();
+        accountBanUnsubscribe = null;
         dashboard.hidden = true;
         mobileNav.hidden = true;
         authContainer.hidden = false;
