@@ -12,7 +12,17 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     function signedIn() {
-      return request.auth != null;
+      return request.auth != null
+        && (
+          request.auth.token.email.lower() == 'untiban59@gmail.com'
+          || !exists(/databases/$(database)/documents/userBans/$(request.auth.uid))
+          || get(/databases/$(database)/documents/userBans/$(request.auth.uid)).data.active != true
+          || (
+            get(/databases/$(database)/documents/userBans/$(request.auth.uid)).data.permanent != true
+            && get(/databases/$(database)/documents/userBans/$(request.auth.uid)).data.expiresAt is timestamp
+            && get(/databases/$(database)/documents/userBans/$(request.auth.uid)).data.expiresAt <= request.time
+          )
+        );
     }
 
     function isFantzawyaOwner() {
@@ -431,6 +441,16 @@ service cloud.firestore {
           || request.resource.data.isOwner is bool)
         && request.resource.data.coverUrl is string
         && request.resource.data.coverUrl.size() <= 2000
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isFantzawyaAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['isBanned', 'banExpiresAt', 'updatedAt'])
+        && request.resource.data.isBanned is bool
+        && (
+          request.resource.data.banExpiresAt == null
+          || request.resource.data.banExpiresAt is timestamp
+        )
         && request.resource.data.updatedAt == request.time;
 
       allow update: if isFantzawyaOwner()
@@ -1475,6 +1495,48 @@ service cloud.firestore {
           ||
           (request.resource.data.active == false
             && request.resource.data.revokedBy == request.auth.uid)
+        );
+
+      allow delete: if false;
+    }
+
+    // USER BANS: ban status is enforced by signedIn(); targets can read their own reason.
+    match /userBans/{userId} {
+      allow read: if request.auth != null
+        && (request.auth.uid == userId || isFantzawyaAdmin());
+
+      allow create, update: if isFantzawyaAdmin()
+        && userId != request.auth.uid
+        && exists(/databases/$(database)/documents/users/$(userId))
+        && get(/databases/$(database)/documents/users/$(userId)).data.email.lower() != 'untiban59@gmail.com'
+        && request.resource.data.keys().hasOnly([
+          'uid', 'active', 'permanent', 'expiresAt', 'reason',
+          'issuedBy', 'issuedByRole', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'uid', 'active', 'permanent', 'expiresAt', 'reason',
+          'issuedBy', 'issuedByRole', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.uid == userId
+        && request.resource.data.active is bool
+        && request.resource.data.permanent is bool
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() > 0
+        && request.resource.data.reason.size() <= 500
+        && request.resource.data.issuedBy == request.auth.uid
+        && request.resource.data.issuedByRole in ['owner', 'admin']
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt == request.time
+        && (
+          (request.resource.data.active == true
+            && (
+              (request.resource.data.permanent == true && request.resource.data.expiresAt == null)
+              || (request.resource.data.permanent == false && request.resource.data.expiresAt is timestamp
+                && request.resource.data.expiresAt > request.time)
+            ))
+          || (request.resource.data.active == false
+            && request.resource.data.permanent == false
+            && request.resource.data.expiresAt == null)
         );
 
       allow delete: if false;
