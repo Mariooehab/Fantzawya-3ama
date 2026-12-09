@@ -335,6 +335,32 @@ service cloud.firestore {
 
         allow delete: if owner(userId);
       }
+
+      // PERSONAL BACKLOG: each member can manage only their own plan.
+      match /backlog/{planId} {
+        allow read: if owner(userId);
+        allow create: if owner(userId)
+          && planId == 'current'
+          && request.resource.data.keys().hasOnly(['track','language','subjects','createdAt','updatedAt'])
+          && request.resource.data.keys().hasAll(['track','language','subjects','createdAt','updatedAt'])
+          && request.resource.data.track in ['literary','science_biology','science_math']
+          && request.resource.data.language in ['arabic','languages']
+          && request.resource.data.subjects is list
+          && request.resource.data.subjects.size() <= 40
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+        allow update: if owner(userId)
+          && planId == 'current'
+          && request.resource.data.keys().hasOnly(['track','language','subjects','createdAt','updatedAt'])
+          && request.resource.data.keys().hasAll(['track','language','subjects','createdAt','updatedAt'])
+          && request.resource.data.track in ['literary','science_biology','science_math']
+          && request.resource.data.language in ['arabic','languages']
+          && request.resource.data.subjects is list
+          && request.resource.data.subjects.size() <= 40
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if owner(userId) && planId == 'current';
+      }
     }
 
     // PUBLIC PROFILES
