@@ -534,6 +534,38 @@ loginForm.addEventListener("submit", async event => {
 /* DASHBOARD */
 async function loadDashboard(user, fallbackUsername = "") {
     if (!user || auth.currentUser?.uid !== user.uid) return false;
+
+    // Check the account restriction before loading any private dashboard data.
+    try {
+        const banSnapshot = await getDoc(doc(db, "userBans", user.uid));
+        if (auth.currentUser?.uid !== user.uid) return false;
+        if (banSnapshot.exists()) {
+            const ban = banSnapshot.data() || {};
+            const expiresAt = ban.expiresAt?.toMillis?.() || 0;
+            const activeBan = ban.active === true && (ban.permanent === true || expiresAt > Date.now());
+            if (activeBan) {
+                const untilText = ban.permanent === true
+                    ? "This ban is permanent."
+                    : "Ban ends: " + new Date(expiresAt).toLocaleString();
+                const reasonText = String(ban.reason || "No reason was provided.");
+                dashboard.hidden = true;
+                mobileNav.hidden = true;
+                authContainer.hidden = true;
+                await signOut(auth);
+                await showAppPopup(
+                    "Your account has been banned from Fantzawya 3ama.\n\nReason: " + reasonText + "\n\n" + untilText,
+                    { error: true, title: "ACCOUNT BANNED", okLabel: "CLOSE" }
+                );
+                authContainer.hidden = false;
+                return false;
+            }
+        }
+    } catch (banError) {
+        if (auth.currentUser?.uid !== user.uid) return false;
+        console.error("Could not verify account ban status:", banError);
+        showMessage("We could not verify your account status. Please refresh and try again.", true);
+        return false;
+    }
     if (activeAuthUid && activeAuthUid !== user.uid) {
         stopAuthenticatedSubscriptions();
         dashboard.hidden = true;
@@ -2527,7 +2559,7 @@ function ensureFriendProfileModal() {
     let modal = document.getElementById("friendProfileModal");
     if (modal) return modal;
     modal = document.createElement("div"); modal.id = "friendProfileModal"; modal.className = "friend-profile-modal"; modal.hidden = true;
-    modal.innerHTML = `<div class="friend-profile-backdrop" data-close-friend-profile></div><section class="friend-profile-card" role="dialog" aria-modal="true" aria-labelledby="friendProfileName"><button class="friend-profile-close" type="button" data-close-friend-profile aria-label="Close">×</button><div id="friendProfileCover" class="friend-profile-cover"></div><div id="friendProfileAvatar" class="friend-profile-avatar"></div><h3 id="friendProfileName">Friend</h3><p id="friendProfileUsername"></p><div id="friendProfileStats" class="friend-profile-stats"></div><p class="friend-profile-daily">Today: <strong id="friendProfileToday">0s</strong> · Last 7 days: <strong id="friendProfileWeek">0s</strong></p><section class="friend-profile-history"><h4>Study Sessions</h4><div id="friendProfileStudyHistory" class="study-session-history">Loading study history...</div></section><div class="friend-profile-actions"><button id="friendProfileFavorite" class="community-action-btn" type="button">☆ FAVORITE</button><button id="friendProfileRemove" class="mini-action danger-action" type="button">REMOVE FRIEND</button></div><div class="friend-profile-invite"><label for="friendInviteLeague">Invite to a league</label><select id="friendInviteLeague"><option value="">Loading your leagues...</option></select><button id="friendInviteCopy" class="community-action-btn" type="button">SEND LEAGUE INVITE</button><p id="friendInviteStatus" class="community-note"></p></div></section>`;
+    modal.innerHTML = `<div class="friend-profile-backdrop" data-close-friend-profile></div><section class="friend-profile-card" role="dialog" aria-modal="true" aria-labelledby="friendProfileName"><button class="friend-profile-close" type="button" data-close-friend-profile aria-label="Close">×</button><div id="friendProfileCover" class="friend-profile-cover"></div><div id="friendProfileAvatar" class="friend-profile-avatar"></div><h3 id="friendProfileName">Friend</h3><p id="friendProfileUsername"></p><p id="friendProfileBanStatus" class="friend-profile-ban-status" hidden></p><div id="friendProfileStats" class="friend-profile-stats"></div><p class="friend-profile-daily">Today: <strong id="friendProfileToday">0s</strong> · Last 7 days: <strong id="friendProfileWeek">0s</strong></p><section class="friend-profile-history"><h4>Study Sessions</h4><div id="friendProfileStudyHistory" class="study-session-history">Loading study history...</div></section><div class="friend-profile-actions"><button id="friendProfileAdd" class="community-action-btn" type="button" hidden>ADD FRIEND</button><button id="friendProfileFavorite" class="community-action-btn" type="button">☆ FAVORITE</button><button id="friendProfileRemove" class="mini-action danger-action" type="button">REMOVE FRIEND</button></div><div class="friend-profile-invite"><label for="friendInviteLeague">Invite to a league</label><select id="friendInviteLeague"><option value="">Loading your leagues...</option></select><button id="friendInviteCopy" class="community-action-btn" type="button">SEND LEAGUE INVITE</button><p id="friendInviteStatus" class="community-note"></p></div></section>`;
     document.body.append(modal);
     modal.addEventListener("click", event => { if (event.target.closest("[data-close-friend-profile]")) closeFriendProfileModal(); });
     return modal;
@@ -2550,6 +2582,21 @@ async function openFriendProfile(person, favorite) {
     else if (person.isAdmin === true) appendOwnerTag(friendName, "🛡️ ADMIN", "owner-tag-large admin-tag");
     avatar.classList.toggle("owner-avatar", person.isOwner === true);
     document.getElementById("friendProfileUsername").textContent = `@${person.username || "member"}`;
+    const banStatus = document.getElementById("friendProfileBanStatus");
+    const banExpiry = person.banExpiresAt?.toMillis?.() || 0;
+    const currentlyBanned = person.isBanned === true && (!banExpiry || banExpiry > Date.now());
+    banStatus.hidden = !currentlyBanned;
+    banStatus.textContent = currentlyBanned
+        ? "BANNED" + (banExpiry ? " · Until " + new Date(banExpiry).toLocaleString() : " · Permanent ban")
+        : "";
+    const addFriendButton = document.getElementById("friendProfileAdd");
+    const favoriteButton = document.getElementById("friendProfileFavorite");
+    const removeFriendButton = document.getElementById("friendProfileRemove");
+    const isLeaderboardVisitor = favorite === null;
+    addFriendButton.hidden = !isLeaderboardVisitor;
+    favoriteButton.hidden = isLeaderboardVisitor;
+    removeFriendButton.hidden = isLeaderboardVisitor;
+    addFriendButton.onclick = () => sendFriendRequest(person, addFriendButton);
     const statsBox = document.getElementById("friendProfileStats");
     statsBox.textContent = "Loading study statistics...";
     document.getElementById("friendProfileToday").textContent = "—";
@@ -5473,9 +5520,13 @@ async function loadWeeklyLeaderboard(currentUid) {
             const penaltySeconds = Math.max(0, Math.floor(Number(profile.studyTimePenaltySeconds) || 0));
             const creditSeconds = Math.max(0, Math.floor(Number(profile.studyTimeCreditSeconds) || 0));
             stats.totalSeconds = Math.max(0, stats.totalSeconds - penaltySeconds + creditSeconds);
+            const banExpiry = profile.banExpiresAt?.toMillis?.() || 0;
+            const isBanned = profile.isBanned === true && (!banExpiry || banExpiry > Date.now());
             return {
                 uid,
                 username: profile.username || sessionNames.get(uid) || (uid === currentUid ? currentProfile?.username : "Community Member") || "Community Member",
+                profile: { ...profile, uid, isBanned },
+                isBanned,
                 stats
             };
         }).sort((a, b) => b.stats.totalSeconds - a.stats.totalSeconds || a.username.localeCompare(b.username)).slice(0, 10);
@@ -5498,6 +5549,23 @@ async function loadWeeklyLeaderboard(currentUid) {
             const name = document.createElement("strong");
             name.textContent = member.username + (member.uid === currentUid ? " (YOU)" : "");
             left.append(rank, name);
+            if (member.isBanned) {
+                const bannedTag = document.createElement("span");
+                bannedTag.className = "leaderboard-banned-tag";
+                bannedTag.textContent = "BANNED";
+                left.append(bannedTag);
+            }
+            row.classList.toggle("is-banned", member.isBanned);
+            row.tabIndex = 0;
+            row.setAttribute("role", "button");
+            row.setAttribute("aria-label", "View " + member.username + "'s profile");
+            row.addEventListener("click", () => openFriendProfile(member.profile, null));
+            row.addEventListener("keydown", event => {
+                if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    openFriendProfile(member.profile, null);
+                }
+            });
             const time = document.createElement("strong");
             time.className = "leaderboard-time";
             time.textContent = `${formatStudyDuration(member.stats.totalSeconds)} total`;
@@ -6347,10 +6415,11 @@ async function fantzawyaOpenAdminPanel() {
     content.replaceChildren(fantzawyaAdminElement("p", "fantz-admin-loading", "Loading admin tools..."));
 
     try {
-        const [profilesSnapshot, penaltiesSnapshot, adminRolesSnapshot] = await Promise.all([
+        const [profilesSnapshot, penaltiesSnapshot, adminRolesSnapshot, bansSnapshot] = await Promise.all([
             getDocs(collection(db, "publicProfiles")),
             getDocs(query(collection(db, "studyPenalties"), orderBy("createdAt", "desc"), limit(30))),
-            getDocs(query(collection(db, "adminRoles"), where("active", "==", true)))
+            getDocs(query(collection(db, "adminRoles"), where("active", "==", true))),
+            getDocs(collection(db, "userBans"))
         ]);
         if (!["owner", "admin"].includes(fantzawyaAdminRole) || !auth.currentUser) {
             overlay.hidden = true;
@@ -6394,6 +6463,160 @@ async function fantzawyaOpenAdminPanel() {
         });
         adminsSection.append(adminsList);
         content.append(adminsSection);
+
+        const banSection = fantzawyaAdminElement("section", "fantz-admin-section");
+        banSection.append(
+            fantzawyaAdminElement("h3", "", "⛔ Member Ban Management"),
+            fantzawyaAdminElement("p", "fantz-admin-description", "Ban a member for a selected period or permanently. Banned members cannot access the website.")
+        );
+
+        const banUserSelect = document.createElement("select");
+        banUserSelect.id = "fantzawyaBanUser";
+        profiles
+            .filter(profile => profile.uid !== auth.currentUser.uid && profile.isOwner !== true)
+            .sort((a, b) => (a.username || "").localeCompare(b.username || ""))
+            .forEach(profile => {
+                const option = document.createElement("option");
+                option.value = profile.uid;
+                option.textContent = profile.username || profile.uid;
+                banUserSelect.append(option);
+            });
+
+        const banDurationSelect = document.createElement("select");
+        [
+            ["1h", "1 Hour"], ["24h", "24 Hours"], ["7d", "7 Days"],
+            ["30d", "30 Days"], ["permanent", "Permanent"]
+        ].forEach(([value, label]) => {
+            const option = document.createElement("option");
+            option.value = value;
+            option.textContent = label;
+            banDurationSelect.append(option);
+        });
+        const banReasonInput = document.createElement("textarea");
+        banReasonInput.maxLength = 500;
+        banReasonInput.rows = 3;
+        banReasonInput.placeholder = "Explain why this member is being banned...";
+        const banButton = fantzawyaAdminElement("button", "fantz-admin-action is-danger", "BAN MEMBER");
+        banButton.type = "button";
+        const banStatus = fantzawyaAdminElement("p", "fantz-admin-status", "");
+
+        banButton.addEventListener("click", async () => {
+            const uid = banUserSelect.value;
+            const duration = banDurationSelect.value;
+            const reason = banReasonInput.value.trim();
+            const target = profileByUid.get(uid);
+            if (!uid || !target) { banStatus.textContent = "Choose a member first."; return; }
+            if (target.isOwner === true || uid === auth.currentUser?.uid) { banStatus.textContent = "The Website Owner cannot be banned."; return; }
+            if (!reason) { banStatus.textContent = "Enter a reason for the ban."; return; }
+            if (!await appConfirm("Ban " + (target.username || "this member") + (duration === "permanent" ? " permanently?" : " for " + banDurationSelect.selectedOptions[0].textContent + "?"))) return;
+
+            banButton.disabled = true;
+            banStatus.textContent = "Applying ban...";
+            try {
+                const existingBanRef = doc(db, "userBans", uid);
+                const publicProfileRef = doc(db, "publicProfiles", uid);
+                const secondsByDuration = { "1h": 3600, "24h": 86400, "7d": 604800, "30d": 2592000 };
+                const permanent = duration === "permanent";
+                const expiresAt = permanent ? null : Timestamp.fromMillis(Date.now() + secondsByDuration[duration] * 1000);
+                await runTransaction(db, async transaction => {
+                    const [existingBan, publicProfile] = await Promise.all([
+                        transaction.get(existingBanRef),
+                        transaction.get(publicProfileRef)
+                    ]);
+                    if (!publicProfile.exists()) throw new Error("Member profile not found.");
+                    const oldBan = existingBan.exists() ? existingBan.data() : {};
+                    transaction.set(existingBanRef, {
+                        uid,
+                        active: true,
+                        permanent,
+                        expiresAt,
+                        reason,
+                        issuedBy: auth.currentUser.uid,
+                        issuedByRole: fantzawyaAdminRole,
+                        createdAt: oldBan.createdAt || serverTimestamp(),
+                        updatedAt: serverTimestamp()
+                    });
+                    transaction.update(publicProfileRef, {
+                        isBanned: true,
+                        banExpiresAt: expiresAt,
+                        updatedAt: serverTimestamp()
+                    });
+                });
+                const profile = profileByUid.get(uid);
+                if (profile) { profile.isBanned = true; profile.banExpiresAt = expiresAt; }
+                banStatus.textContent = (target.username || "Member") + " has been banned successfully.";
+                banReasonInput.value = "";
+                await fantzawyaOpenAdminPanelRefresh();
+            } catch (error) {
+                console.error("Could not ban member:", error);
+                banStatus.textContent = "Could not apply ban (" + (error.code || error.message || "error") + ").";
+            } finally {
+                banButton.disabled = false;
+            }
+        });
+
+        banSection.append(
+            fantzawyaAdminField("Select member", banUserSelect),
+            fantzawyaAdminField("Ban duration", banDurationSelect),
+            fantzawyaAdminField("Reason", banReasonInput),
+            banButton,
+            banStatus
+        );
+
+        const banList = fantzawyaAdminElement("div", "fantz-admin-list");
+        banList.append(fantzawyaAdminElement("h3", "", "Current / Previous Bans"));
+        const banItems = bansSnapshot.docs
+            .map(item => ({ uid: item.id, ...item.data() }))
+            .filter(ban => ban.active === true)
+            .sort((a, b) => (a.username || "").localeCompare(b.username || ""));
+        const currentlyActiveBans = banItems.filter(ban => ban.permanent === true || (ban.expiresAt?.toMillis?.() || 0) > Date.now());
+        if (!currentlyActiveBans.length) banList.append(fantzawyaAdminElement("p", "fantz-admin-empty", "No active bans."));
+        currentlyActiveBans.forEach(ban => {
+            const profile = profileByUid.get(ban.uid);
+            const row = fantzawyaAdminElement("div", "fantz-admin-row");
+            const details = fantzawyaAdminElement("div", "fantz-admin-row-details");
+            details.append(
+                fantzawyaAdminElement("strong", "", profile?.username || ban.uid),
+                fantzawyaAdminElement("small", "", (ban.permanent ? "Permanent" : "Until " + new Date(ban.expiresAt.toMillis()).toLocaleString()) + " · " + (ban.reason || "No reason"))
+            );
+            const unbanButton = fantzawyaAdminElement("button", "fantz-admin-action", "UNBAN");
+            unbanButton.type = "button";
+            unbanButton.addEventListener("click", async () => {
+                if (!await appConfirm("Remove the ban from " + (profile?.username || "this member") + "?")) return;
+                unbanButton.disabled = true;
+                try {
+                    await runTransaction(db, async transaction => {
+                        const banRef = doc(db, "userBans", ban.uid);
+                        const publicRef = doc(db, "publicProfiles", ban.uid);
+                        const [banSnap, profileSnap] = await Promise.all([transaction.get(banRef), transaction.get(publicRef)]);
+                        if (!banSnap.exists() || !profileSnap.exists()) throw new Error("Ban or member profile not found.");
+                        transaction.update(banRef, {
+                            active: false,
+                            permanent: false,
+                            expiresAt: null,
+                            issuedBy: auth.currentUser.uid,
+                            issuedByRole: fantzawyaAdminRole,
+                            updatedAt: serverTimestamp()
+                        });
+                        transaction.update(publicRef, {
+                            isBanned: false,
+                            banExpiresAt: null,
+                            updatedAt: serverTimestamp()
+                        });
+                    });
+                    row.remove();
+                    appAlert("Member has been unbanned.");
+                } catch (error) {
+                    console.error("Could not unban member:", error);
+                    unbanButton.disabled = false;
+                    appAlert("Could not unban member (" + (error.code || error.message || "error") + ").");
+                }
+            });
+            row.append(details, unbanButton);
+            banList.append(row);
+        });
+        banSection.append(banList);
+        content.append(banSection);
 
         const penaltySection = fantzawyaAdminElement("section", "fantz-admin-section");
         penaltySection.append(
