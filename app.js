@@ -2386,8 +2386,14 @@ async function sendFriendRequest(person, button) {
             getDocs(query(collection(db, "friendRequests"), where("senderUid", "==", user.uid), where("recipientUid", "==", person.uid))));
         const existingB = await runFirestoreOperation("query friendRequests received from this user", () =>
             getDocs(query(collection(db, "friendRequests"), where("senderUid", "==", person.uid), where("recipientUid", "==", user.uid))));
-        if ([...existingA.docs, ...existingB.docs].some(item => ["pending", "accepted"].includes(item.data().status))) {
-            button.textContent = "REQUEST EXISTS"; return false;
+        const existingStatuses = [...existingA.docs, ...existingB.docs].map(item => item.data().status);
+        if (existingStatuses.includes("accepted")) {
+            button.textContent = "ALREADY FRIENDS";
+            return false;
+        }
+        if (existingStatuses.includes("pending")) {
+            button.textContent = "REQUEST EXISTS";
+            return false;
         }
         await runFirestoreOperation("create friendRequests/{requestId}", () => addDoc(collection(db, "friendRequests"), {
             senderUid: user.uid,
