@@ -6992,3 +6992,45 @@ scrollbar-color: #6546a5 #0b0a14;
 .backlog-reset-link { display:block; margin:16px auto 0; padding:8px; color:var(--muted); text-decoration:underline; }
 @media(max-width:760px) { .backlog-subjects-grid { grid-template-columns:1fr; } .backlog-add-subject-controls { grid-template-columns:1fr; } .backlog-add-subject-controls .community-action-btn { width:100%; } }
 @media(max-width:480px) { #page-backlog .backlog-setup-panel, #page-backlog .backlog-progress-panel, #page-backlog .backlog-add-subject-panel { padding:16px; } .backlog-subjects-heading { align-items:flex-start; } }
+
+
+/* GLOBAL CONFIRM / MESSAGE POPUP — MAUVE THEME */
+.app-message-modal {
+    display: grid;
+    place-items: center;
+}
+.app-message-modal[hidden] {
+    display: none !important;
+}
+.app-message-card {
+    border: 1px solid rgba(196, 165, 255, .58);
+    background: linear-gradient(145deg, #382653 0%, #241936 58%, #171326 100%);
+    box-shadow: 0 25px 90px rgba(0, 0, 0, .58), 0 0 34px rgba(167, 139, 250, .16), inset 0 1px 0 rgba(255, 255, 255, .12);
+}
+.app-message-icon {
+    border-color: rgba(210, 184, 255, .55);
+    background: rgba(190, 156, 255, .2);
+    color: #e0ceff;
+}
+.app-message-card h3 {
+    color: #f5edff;
+}
+.app-message-card p {
+    color: #e4d8f5;
+}
+.app-message-ok {
+    border-color: rgba(218, 194, 255, .65);
+    background: linear-gradient(120deg, #b18ae8, #8b65c5);
+    color: #fff;
+    box-shadow: 0 5px 18px rgba(139, 101, 197, .25);
+}
+.app-message-cancel {
+    border-color: rgba(218, 194, 255, .28);
+    background: rgba(218, 194, 255, .1);
+    color: #eadfff;
+}
+.app-message-card.is-error .app-message-icon {
+    color: #e0ceff;
+    border-color: rgba(210, 184, 255, .55);
+    background: rgba(190, 156, 255, .2);
+}
