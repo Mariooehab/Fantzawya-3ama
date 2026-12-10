@@ -6411,9 +6411,10 @@ function fantzawyaApplyProfileRole(user = auth.currentUser) {
         profileBadge.classList.toggle("admin-profile-badge", isAdmin);
         profileBadge.classList.toggle("custom-admin-profile-badge", isCustomAdmin);
         if (isCustomAdmin) {
-            profileBadge.style.color = fantzawyaAdminRoleDefinition?.color || fantzawyaAdminRoleData?.customRoleColor || "#8b5cf6";
-            profileBadge.style.borderColor = fantzawyaAdminRoleDefinition?.color || fantzawyaAdminRoleData?.customRoleColor || "#8b5cf6";
+            const roleColor = fantzawyaAdminRoleDefinition?.color || fantzawyaAdminRoleData?.customRoleColor || "#8b5cf6";
+            profileBadge.style.setProperty("--custom-role-color", roleColor);
         } else {
+            profileBadge.style.removeProperty("--custom-role-color");
             profileBadge.style.removeProperty("color");
             profileBadge.style.removeProperty("border-color");
         }
