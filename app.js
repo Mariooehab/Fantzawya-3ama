@@ -6367,7 +6367,7 @@ let fantzawyaPublicProfileStatsWatchedUid = null;
 
 function fantzawyaCanAdmin(permission) {
     if (isOwnerAccount(auth.currentUser) || fantzawyaAdminRole === "owner_wife") return true;
-    if (fantzawyaAdminRole === "admin") return ["manage_bans", "deduct_time", "view_activity_log", "manage_members"].includes(permission);
+    if (fantzawyaAdminRole === "admin") return ["manage_bans", "deduct_time", "view_activity_log"].includes(permission);
     return fantzawyaAdminRole === "custom_admin" && fantzawyaAdminRoleDefinition?.active === true
         && fantzawyaAdminRoleDefinition.permissions?.[permission] === true;
 }
@@ -7190,6 +7190,30 @@ async function fantzawyaOpenAdminPanel() {
                         updatedAt: serverTimestamp()
                     };
                     await setDoc(roleRef, payload, { merge: true });
+                    if (selectedId) {
+                        const assigned = adminRolesSnapshot.docs.filter(item =>
+                            item.data()?.active === true
+                            && item.data()?.role === "custom_admin"
+                            && item.data()?.customRoleId === selectedId
+                        );
+                        await Promise.all(assigned.map(async item => {
+                            const uid = item.id;
+                            await Promise.all([
+                                updateDoc(doc(db, "adminRoles", uid), {
+                                    customRoleName: name,
+                                    customRoleIcon: icon,
+                                    customRoleColor: color,
+                                    updatedAt: serverTimestamp()
+                                }),
+                                updateDoc(doc(db, "publicProfiles", uid), {
+                                    adminRoleName: name,
+                                    adminRoleIcon: icon,
+                                    adminRoleColor: color,
+                                    updatedAt: serverTimestamp()
+                                })
+                            ]);
+                        }));
+                    }
                     await fantzawyaLogAdminActivity({
                         action: "custom_role_saved",
                         targetUid: "",
