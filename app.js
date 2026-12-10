@@ -6678,7 +6678,7 @@ async function fantzawyaOpenAdminPanel() {
                                 uid: item.uid,
                                 role: item.role === "owner_wife" ? "owner_wife" : item.role === "custom_admin" ? "custom_admin" : "admin",
                                 active: false,
-                                createdAt: roleSnap.data().createdAt || serverTimestamp(),
+                                createdAt: roleSnap.data()?.createdAt?.toDate ? roleSnap.data().createdAt : serverTimestamp(),
                                 updatedAt: serverTimestamp(),
                                 revokedBy: auth.currentUser.uid
                             }, { merge: true });
@@ -7077,7 +7077,7 @@ async function fantzawyaOpenAdminPanel() {
                             uid: targetUid,
                             role: "admin",
                             active: action === "grant",
-                            createdAt: existingRole.exists() ? existingRole.data().createdAt : serverTimestamp(),
+                            createdAt: existingRole.exists() && existingRole.data()?.createdAt?.toDate ? existingRole.data().createdAt : serverTimestamp(),
                             updatedAt: serverTimestamp(),
                             ...(action === "grant"
                                 ? { grantedBy: auth.currentUser.uid }
