@@ -1668,6 +1668,7 @@ service cloud.firestore {
     // STUDY PENALTIES: members can read only their own deductions; admins manage them.
     match /studyPenalties/{penaltyId} {
       allow read: if hasAdminPermission('deduct_time')
+        || hasAdminPermission('add_time')
         || (signedIn() && resource.data.uid == request.auth.uid);
 
       allow create: if hasAdminPermission('deduct_time')
