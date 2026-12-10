@@ -69,12 +69,13 @@ const examDateInput = document.getElementById("examDate");
 
 /* PAGE NAVIGATION */
 function showPage(pageName) {
-    const validPages = ["overview", "study", "prayers", "exams", "challenges", "leaderboard", "friends", "league", "todo", "backlog", "profile"];
+    const validPages = ["overview", "study", "prayers", "exams", "challenges", "leaderboard", "friends", "league", "todo", "backlog", "profile", "admin"];
     const canOpenPrayerPage = pageName !== "prayers" || currentProfile?.religion === "muslim";
-    const selected = validPages.includes(pageName) && canOpenPrayerPage ? pageName : "overview";
+    const canOpenAdminPage = pageName !== "admin" || ["owner", "admin"].includes(fantzawyaAdminRole);
+    const selected = validPages.includes(pageName) && canOpenPrayerPage && canOpenAdminPage ? pageName : "overview";
     document.querySelectorAll(".app-page").forEach(page => page.classList.toggle("active", page.dataset.page === selected));
     document.querySelectorAll("[data-page]").forEach(link => link.classList.toggle("active", link.dataset.page === selected));
-    const titles = { overview: "Dashboard", study: "Study Timer", prayers: "Prayers", exams: "Exam Countdown", challenges: "Study Session", leaderboard: "All-time Leaderboard", friends: "Friends", league: "Study League", todo: "To-do & Notes", backlog: "المتراكم", profile: "My Profile" };
+    const titles = { overview: "Dashboard", study: "Study Timer", prayers: "Prayers", exams: "Exam Countdown", challenges: "Study Session", leaderboard: "All-time Leaderboard", friends: "Friends", league: "Study League", todo: "To-do & Notes", backlog: "المتراكم", profile: "My Profile", admin: "Admin Control Center" };
     const heading = document.querySelector(".topbar h2");
     if (heading) heading.textContent = titles[selected];
     if (history.replaceState) history.replaceState(null, "", `#${selected}`);
@@ -86,13 +87,16 @@ document.querySelectorAll(".nav-link[data-page], .mobile-nav-link[data-page]").f
     link.addEventListener("click", event => {
         event.preventDefault();
         showPage(link.dataset.page);
+        if (link.dataset.page === "admin") fantzawyaOpenAdminPanel();
     });
 });
 
 window.addEventListener("hashchange", () => {
     const pageFromHash = location.hash.replace("#", "");
     const hashToPage = { study: "study", studyTimer: "study", profileSettings: "profile" };
-    showPage(hashToPage[pageFromHash] || pageFromHash || "overview");
+    const targetPage = hashToPage[pageFromHash] || pageFromHash || "overview";
+    showPage(targetPage);
+    if (targetPage === "admin") fantzawyaOpenAdminPanel();
 });
 
 const countdownModeBtn = document.getElementById("countdownModeBtn");
@@ -6365,8 +6369,8 @@ function fantzawyaSetAdminRole(role) {
     [document.getElementById("adminPanelButton"), document.getElementById("mobileAdminPanelButton")]
         .filter(Boolean)
         .forEach(button => { button.hidden = !allowed; });
-    if (!allowed && fantzawyaAdminPanel) {
-        fantzawyaAdminPanel.hidden = true;
+    if (!allowed && document.getElementById("page-admin")?.classList.contains("active")) {
+        showPage("overview");
         fantzawyaAdminPanelLoading = false;
     }
 }
@@ -6427,38 +6431,29 @@ function fantzawyaAdminElement(tag, className, value) {
 
 function fantzawyaCreateAdminPanel() {
     if (fantzawyaAdminPanel) return fantzawyaAdminPanel;
+    fantzawyaAdminPanel = document.getElementById("fantzawyaAdminContent");
+    return fantzawyaAdminPanel;
+}
 
-    const overlay = fantzawyaAdminElement("div", "fantz-admin-overlay");
-    overlay.id = "fantzawyaAdminPanel";
-    overlay.hidden = true;
-
-    const dialog = fantzawyaAdminElement("section", "fantz-admin-dialog");
-    dialog.setAttribute("role", "dialog");
-    dialog.setAttribute("aria-modal", "true");
-    dialog.setAttribute("aria-labelledby", "fantzAdminTitle");
-
-    const header = fantzawyaAdminElement("header", "fantz-admin-header");
-    const heading = fantzawyaAdminElement("div", "fantz-admin-heading");
-    heading.append(
-        fantzawyaAdminElement("span", "fantz-admin-kicker", "FANTZAWYA CONTROL CENTER"),
-        fantzawyaAdminElement("h2", "", "Admin Panel")
-    );
-    const close = fantzawyaAdminElement("button", "fantz-admin-close", "×");
-    close.type = "button";
-    close.setAttribute("aria-label", "Close admin panel");
-    close.addEventListener("click", () => { overlay.hidden = true; });
-    header.append(heading, close);
-
-    const content = fantzawyaAdminElement("div", "fantz-admin-content");
-    content.id = "fantzawyaAdminContent";
-    dialog.append(header, content);
-    overlay.append(dialog);
-    overlay.addEventListener("click", event => {
-        if (event.target === overlay) overlay.hidden = true;
-    });
-    document.body.append(overlay);
-    fantzawyaAdminPanel = overlay;
-    return overlay;
+async function fantzawyaLogAdminActivity({ action, targetUid = "", targetUsername = "", details = "" }) {
+    const actor = auth.currentUser;
+    if (!actor) return false;
+    try {
+        await addDoc(collection(db, "adminActivityLogs"), {
+            action: String(action || "unknown").slice(0, 60),
+            actorUid: actor.uid,
+            actorRole: isOwnerAccount(actor) ? "owner" : fantzawyaAdminRole,
+            actorUsername: String(currentProfile?.username || actor.displayName || actor.email || "Admin").slice(0, 80),
+            targetUid: String(targetUid || "").slice(0, 128),
+            targetUsername: String(targetUsername || "").slice(0, 80),
+            details: String(details || "").slice(0, 600),
+            createdAt: serverTimestamp()
+        });
+        return true;
+    } catch (error) {
+        console.warn("Admin action succeeded, but its activity log could not be saved:", error);
+        return false;
+    }
 }
 
 function fantzawyaAdminField(labelText, input) {
@@ -6473,23 +6468,27 @@ async function fantzawyaOpenAdminPanel() {
         return;
     }
 
-    const overlay = fantzawyaCreateAdminPanel();
-    overlay.hidden = false;
-    const content = document.getElementById("fantzawyaAdminContent");
+    const content = fantzawyaCreateAdminPanel();
+    if (!content) {
+        appAlert("The Admin page is unavailable. Reload the website and try again.");
+        return;
+    }
+    showPage("admin");
     if (fantzawyaAdminPanelLoading) return;
 
     fantzawyaAdminPanelLoading = true;
     content.replaceChildren(fantzawyaAdminElement("p", "fantz-admin-loading", "Loading admin tools..."));
 
     try {
-        const [profilesSnapshot, penaltiesSnapshot, adminRolesSnapshot, bansSnapshot] = await Promise.all([
+        const [profilesSnapshot, penaltiesSnapshot, adminRolesSnapshot, bansSnapshot, activitySnapshot] = await Promise.all([
             getDocs(collection(db, "publicProfiles")),
             getDocs(query(collection(db, "studyPenalties"), orderBy("createdAt", "desc"), limit(30))),
             getDocs(query(collection(db, "adminRoles"), where("active", "==", true))),
-            getDocs(collection(db, "userBans"))
+            getDocs(collection(db, "userBans")),
+            getDocs(query(collection(db, "adminActivityLogs"), orderBy("createdAt", "desc"), limit(50)))
         ]);
         if (!["owner", "admin"].includes(fantzawyaAdminRole) || !auth.currentUser) {
-            overlay.hidden = true;
+            showPage("overview");
             return;
         }
 
@@ -6503,17 +6502,35 @@ async function fantzawyaOpenAdminPanel() {
                 username: profileByUid.get(item.id)?.username || "Unknown Member",
                 role: "admin"
             }));
-        if (isOwnerAccount(auth.currentUser)) {
-            const ownerProfile = profileByUid.get(auth.currentUser.uid);
+        const ownerProfile = profiles.find(profile => profile.isOwner === true)
+            || (isOwnerAccount(auth.currentUser) ? profileByUid.get(auth.currentUser.uid) : null);
+        if (ownerProfile) {
             activeAdmins.unshift({
-                uid: auth.currentUser.uid,
-                username: ownerProfile?.username || auth.currentUser.email || "Website Owner",
+                uid: ownerProfile.uid,
+                username: ownerProfile.username || "Website Owner",
                 role: "owner"
             });
         }
         activeAdmins.sort((a, b) => a.role === "owner" ? -1 : b.role === "owner" ? 1 : a.username.localeCompare(b.username));
 
-        const adminsSection = fantzawyaAdminElement("section", "fantz-admin-section");
+        const activeBanCount = bansSnapshot.docs.filter(item => {
+            const ban = item.data() || {};
+            return ban.active === true && (ban.permanent === true || (ban.expiresAt?.toMillis?.() || 0) > Date.now());
+        }).length;
+        const summary = fantzawyaAdminElement("div", "fantz-admin-summary");
+        [
+            ["MEMBERS", profiles.length],
+            ["ADMIN TEAM", activeAdmins.length],
+            ["ACTIVE BANS", activeBanCount],
+            ["RECORDED ACTIONS", activitySnapshot.size]
+        ].forEach(([label, value]) => {
+            const card = fantzawyaAdminElement("article", "fantz-admin-summary-card");
+            card.append(fantzawyaAdminElement("small", "", label), fantzawyaAdminElement("strong", "", value));
+            summary.append(card);
+        });
+        content.append(summary);
+
+        const adminsSection = fantzawyaAdminElement("section", "fantz-admin-section is-wide");
         adminsSection.append(fantzawyaAdminElement("h3", "", "👑 Current Admins"));
         const adminsList = fantzawyaAdminElement("div", "fantz-admin-list");
         if (!activeAdmins.length) adminsList.append(fantzawyaAdminElement("p", "fantz-admin-empty", "No active admins found."));
@@ -6525,7 +6542,49 @@ async function fantzawyaOpenAdminPanel() {
                 fantzawyaAdminElement("small", "", "UID: " + item.uid),
                 fantzawyaAdminElement("span", "fantz-admin-badge " + (item.role === "owner" ? "is-owner" : ""), item.role.toUpperCase())
             );
-            row.append(details);
+            if (item.role === "admin" && isOwnerAccount(auth.currentUser)) {
+                const removeAdminButton = fantzawyaAdminElement("button", "fantz-admin-action is-danger", "REMOVE ADMIN");
+                removeAdminButton.type = "button";
+                removeAdminButton.addEventListener("click", async () => {
+                    if (!await appConfirm("Remove admin access from " + item.username + "?")) return;
+                    removeAdminButton.disabled = true;
+                    try {
+                        const roleRef = doc(db, "adminRoles", item.uid);
+                        const publicRef = doc(db, "publicProfiles", item.uid);
+                        await runTransaction(db, async transaction => {
+                            const [roleSnap, profileSnap] = await Promise.all([
+                                transaction.get(roleRef),
+                                transaction.get(publicRef)
+                            ]);
+                            if (!roleSnap.exists() || roleSnap.data()?.active !== true) throw new Error("This member is no longer an active admin.");
+                            if (profileSnap.exists()) transaction.update(publicRef, { isAdmin: false, updatedAt: serverTimestamp() });
+                            transaction.set(roleRef, {
+                                uid: item.uid,
+                                role: "admin",
+                                active: false,
+                                createdAt: roleSnap.data().createdAt || serverTimestamp(),
+                                updatedAt: serverTimestamp(),
+                                revokedBy: auth.currentUser.uid
+                            }, { merge: true });
+                        });
+                        await fantzawyaLogAdminActivity({
+                            action: "admin_revoked",
+                            targetUid: item.uid,
+                            targetUsername: item.username,
+                            details: "Admin access removed from the team list."
+                        });
+                        appAlert("Admin access removed from " + item.username + ".");
+                        await fantzawyaOpenAdminPanelRefresh();
+                    } catch (error) {
+                        console.error("Could not remove admin access:", error);
+                        appAlert("Could not remove admin access (" + (error.code || error.message || "error") + ").");
+                        removeAdminButton.disabled = false;
+                    }
+                });
+                row.append(details, removeAdminButton);
+            } else {
+                row.append(details);
+            }
             adminsList.append(row);
         });
         adminsSection.append(adminsList);
@@ -6609,6 +6668,12 @@ async function fantzawyaOpenAdminPanel() {
                         updatedAt: serverTimestamp()
                     });
                 });
+                await fantzawyaLogAdminActivity({
+                    action: "ban",
+                    targetUid: uid,
+                    targetUsername: target.username || uid,
+                    details: (permanent ? "Permanent ban" : "Ban duration: " + banDurationSelect.selectedOptions[0].textContent) + " · Reason: " + reason
+                });
                 const profile = profileByUid.get(uid);
                 if (profile) { profile.isBanned = true; profile.banExpiresAt = expiresAt; }
                 banStatus.textContent = (target.username || "Member") + " has been banned successfully.";
@@ -6670,6 +6735,12 @@ async function fantzawyaOpenAdminPanel() {
                             banExpiresAt: null,
                             updatedAt: serverTimestamp()
                         });
+                    });
+                    await fantzawyaLogAdminActivity({
+                        action: "unban",
+                        targetUid: ban.uid,
+                        targetUsername: profile?.username || ban.uid,
+                        details: "Member ban was removed."
                     });
                     row.remove();
                     appAlert("Member has been unbanned.");
@@ -6763,6 +6834,12 @@ async function fantzawyaOpenAdminPanel() {
                         studyTimePenaltyUpdatedAt: serverTimestamp()
                     }, { merge: true });
                 });
+                await fantzawyaLogAdminActivity({
+                    action: "time_deduction_added",
+                    targetUid: uid,
+                    targetUsername: userSelect.selectedOptions[0]?.textContent || uid,
+                    details: "Deducted " + formatStudyDuration(durationSeconds) + " · Reason: " + reason
+                });
                 if (currentProfile && currentProfile.uid === uid) {
                     currentProfile.studyTimePenaltySeconds = Math.max(0, Math.floor(Number(currentProfile.studyTimePenaltySeconds) || 0)) + durationSeconds;
                     await loadStudyStats(uid);
@@ -6811,6 +6888,12 @@ async function fantzawyaOpenAdminPanel() {
                         const current=Math.max(0,Math.floor(Number(snap.data().studyTimeCreditSeconds)||0));
                         tx.set(adjustmentRef,{uid,durationSeconds,adjustmentType:"credit",reason,issuedBy:auth.currentUser.uid,issuerRole:"owner",createdAt:serverTimestamp()});
                         tx.set(profileRef,{studyTimeCreditSeconds:current+durationSeconds,studyTimeCreditUpdatedAt:serverTimestamp()},{merge:true});
+                    });
+                    await fantzawyaLogAdminActivity({
+                        action: "time_credit_added",
+                        targetUid: uid,
+                        targetUsername: creditUser.selectedOptions[0]?.textContent || uid,
+                        details: "Added " + formatStudyDuration(durationSeconds) + " · Reason: " + reason
                     });
                     if(currentProfile&&auth.currentUser?.uid===uid){currentProfile.studyTimeCreditSeconds=Math.max(0,Math.floor(Number(currentProfile.studyTimeCreditSeconds)||0))+durationSeconds;await loadStudyStats(uid);}
                     creditStatus.textContent="Study time added successfully.";creditReason.value="";creditHours.value="0";creditMinutes.value="30";
@@ -6882,6 +6965,12 @@ async function fantzawyaOpenAdminPanel() {
                             updatedAt: serverTimestamp()
                         });
                     });
+                    await fantzawyaLogAdminActivity({
+                        action: action === "grant" ? "admin_granted" : "admin_revoked",
+                        targetUid,
+                        targetUsername: selectedName,
+                        details: action === "grant" ? "Admin access granted." : "Admin access revoked."
+                    });
                     appAlert(action === "grant" ? "Admin access granted successfully." : "Admin access revoked successfully.");
                     await fantzawyaOpenAdminPanelRefresh();
                 } catch (error) {
@@ -6903,7 +6992,48 @@ async function fantzawyaOpenAdminPanel() {
             content.append(roleSection);
         }
 
-        const recentSection = fantzawyaAdminElement("section", "fantz-admin-section");
+        const activitySection = fantzawyaAdminElement("section", "fantz-admin-section is-wide");
+        activitySection.append(
+            fantzawyaAdminElement("h3", "", "Activity Log"),
+            fantzawyaAdminElement("p", "fantz-admin-description", "Every administrative action is recorded with the person who performed it, the affected member, and the time.")
+        );
+        const activityList = fantzawyaAdminElement("div", "fantz-admin-list");
+        const activityLabels = {
+            ban: "Member banned",
+            unban: "Member unbanned",
+            time_deduction_added: "Study time deducted",
+            time_deduction_removed: "Study time deduction removed",
+            time_credit_added: "Study time added",
+            time_credit_removed: "Added study time removed",
+            admin_granted: "Admin access granted",
+            admin_revoked: "Admin access revoked"
+        };
+        const activityItems = activitySnapshot.docs.map(item => ({ id: item.id, ...item.data() }));
+        if (!activityItems.length) {
+            activityList.append(fantzawyaAdminElement("p", "fantz-admin-empty", "No admin actions have been recorded yet. New actions will appear here."));
+        }
+        activityItems.forEach(item => {
+            const row = fantzawyaAdminElement("article", "fantz-admin-activity-row");
+            const heading = fantzawyaAdminElement("div", "fantz-admin-activity-heading");
+            heading.append(
+                fantzawyaAdminElement("strong", "", activityLabels[item.action] || item.action || "Admin action"),
+                fantzawyaAdminElement("span", "fantz-admin-badge " + (item.actorRole === "owner" ? "is-owner" : ""), String(item.actorRole || "admin").toUpperCase())
+            );
+            const target = item.targetUsername ? "Target: " + item.targetUsername : "System action";
+            const actor = "By " + (item.actorUsername || "Unknown admin");
+            const when = item.createdAt?.toDate ? item.createdAt.toDate().toLocaleString() : "Time unavailable";
+            row.append(
+                heading,
+                fantzawyaAdminElement("p", "fantz-admin-activity-meta", actor + " · " + target),
+                fantzawyaAdminElement("p", "fantz-admin-activity-details", item.details || "No additional details."),
+                fantzawyaAdminElement("small", "fantz-admin-activity-time", when)
+            );
+            activityList.append(row);
+        });
+        activitySection.append(activityList);
+        content.append(activitySection);
+
+        const recentSection = fantzawyaAdminElement("section", "fantz-admin-section is-wide");
         recentSection.append(fantzawyaAdminElement("h3", "", "📋 Recent Study Deductions"));
         const recentList = fantzawyaAdminElement("div", "fantz-admin-list");
         const penalties = penaltiesSnapshot.docs.map(item => ({ id: item.id, ...item.data() }))
@@ -6952,6 +7082,12 @@ async function fantzawyaOpenAdminPanel() {
                             [isCredit ? "studyTimeCreditUpdatedAt" : "studyTimePenaltyUpdatedAt"]: serverTimestamp()
                         }, { merge: true });
                     });
+                    await fantzawyaLogAdminActivity({
+                        action: adjustmentType === "credit" ? "time_credit_removed" : "time_deduction_removed",
+                        targetUid: penalty.uid,
+                        targetUsername: profileByUid.get(penalty.uid)?.username || penalty.uid,
+                        details: "Removed " + formatStudyDuration(penalty.durationSeconds) + " · " + (penalty.reason || "No reason provided")
+                    });
                     appAlert(adjustmentType === "credit" ? "Added study time removed." : "Study time deduction removed.");
                     if (currentProfile && auth.currentUser?.uid === penalty.uid) {
                         const field = adjustmentType === "credit" ? "studyTimeCreditSeconds" : "studyTimePenaltySeconds";
@@ -6979,7 +7115,7 @@ async function fantzawyaOpenAdminPanel() {
 }
 
 async function fantzawyaOpenAdminPanelRefresh() {
-    if (!fantzawyaAdminPanel || fantzawyaAdminPanel.hidden) return;
+    if (!fantzawyaAdminPanel || !document.getElementById("page-admin")?.classList.contains("active")) return;
     fantzawyaAdminPanelLoading = false;
     await fantzawyaOpenAdminPanel();
 }
@@ -7021,9 +7157,6 @@ function fantzawyaWatchOwnStudyPenalties(uid) {
     });
 }
 
-document.getElementById("adminPanelButton")?.addEventListener("click", fantzawyaOpenAdminPanel);
-document.getElementById("mobileAdminPanelButton")?.addEventListener("click", fantzawyaOpenAdminPanel);
-
 onAuthStateChanged(auth, user => {
     fantzawyaRefreshAdminAccess(user).catch(error => {
         console.error("Fantzawya admin access initialization failed:", error);
@@ -7031,7 +7164,7 @@ onAuthStateChanged(auth, user => {
     if (!user) {
         fantzawyaWatchOwnStudyPenalties(null);
         fantzawyaWatchOwnPublicStudyProfile(null);
-        fantzawyaAdminPanel && (fantzawyaAdminPanel.hidden = true);
+        if (document.getElementById("page-admin")?.classList.contains("active")) showPage("overview");
     } else {
         fantzawyaWatchOwnStudyPenalties(user.uid);
         fantzawyaWatchOwnPublicStudyProfile(user.uid);
