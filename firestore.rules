@@ -1570,6 +1570,10 @@ service cloud.firestore {
         && request.resource.data.active is bool
         && request.resource.data.permissions is map
         && request.resource.data.permissions.keys().hasOnly(['manage_bans', 'deduct_time', 'view_activity_log', 'add_time'])
+        && (!('manage_bans' in request.resource.data.permissions) || request.resource.data.permissions.manage_bans is bool)
+        && (!('deduct_time' in request.resource.data.permissions) || request.resource.data.permissions.deduct_time is bool)
+        && (!('view_activity_log' in request.resource.data.permissions) || request.resource.data.permissions.view_activity_log is bool)
+        && (!('add_time' in request.resource.data.permissions) || request.resource.data.permissions.add_time is bool)
         && request.resource.data.updatedAt == request.time;
       allow delete: if isFantzawyaOwner();
     }
