@@ -6547,16 +6547,19 @@ async function fantzawyaOpenAdminPanel() {
     content.replaceChildren(fantzawyaAdminElement("p", "fantz-admin-loading", "Loading admin tools..."));
 
     try {
-        const [profilesSnapshot, penaltiesSnapshot, adminRolesSnapshot, bansSnapshot] = await Promise.all([
+        const [profilesSnapshot, penaltiesSnapshot, adminRolesSnapshot, bansSnapshot, roleDefinitionsSnapshot] = await Promise.all([
             getDocs(collection(db, "publicProfiles")),
-            getDocs(query(collection(db, "studyPenalties"), orderBy("createdAt", "desc"), limit(30))),
+            fantzawyaCanAdmin("deduct_time") ? getDocs(query(collection(db, "studyPenalties"), orderBy("createdAt", "desc"), limit(30))) : Promise.resolve({ docs: [], size: 0 }),
             getDocs(query(collection(db, "adminRoles"), where("active", "==", true))),
-            getDocs(collection(db, "userBans"))
+            fantzawyaCanAdmin("manage_bans") ? getDocs(collection(db, "userBans")) : Promise.resolve({ docs: [], size: 0 }),
+            getDocs(collection(db, "adminRoleDefinitions"))
         ]);
         let activitySnapshot = { docs: [], size: 0 };
         let activityLogUnavailable = false;
         try {
-            activitySnapshot = await getDocs(query(collection(db, "adminActivityLogs"), orderBy("createdAt", "desc"), limit(50)));
+            if (fantzawyaCanAdmin("view_activity_log")) {
+                activitySnapshot = await getDocs(query(collection(db, "adminActivityLogs"), orderBy("createdAt", "desc"), limit(50)));
+            }
         } catch (activityError) {
             activityLogUnavailable = true;
             console.warn("Admin activity log is unavailable. Publish the latest Firestore Rules to enable it:", activityError);
@@ -6574,7 +6577,11 @@ async function fantzawyaOpenAdminPanel() {
             .map(item => ({
                 uid: item.id,
                 username: profileByUid.get(item.id)?.username || "Unknown Member",
-                role: item.data()?.role === "owner_wife" ? "owner_wife" : "admin",
+                role: item.data()?.role === "owner_wife" ? "owner_wife" : item.data()?.role === "custom_admin" ? "custom_admin" : "admin",
+                customRoleId: item.data()?.customRoleId || "",
+                customRoleName: item.data()?.customRoleName || "",
+                customRoleIcon: item.data()?.customRoleIcon || "",
+                customRoleColor: item.data()?.customRoleColor || "",
                 grantedBy: item.data()?.grantedBy || ""
             }));
         const ownerProfile = profiles.find(profile => profile.isOwner === true)
@@ -6618,8 +6625,9 @@ async function fantzawyaOpenAdminPanel() {
             details.append(
                 fantzawyaAdminElement("strong", "", item.username),
                 fantzawyaAdminElement("small", "", "UID: " + item.uid),
-                fantzawyaAdminElement("span", "fantz-admin-badge " + (item.role === "owner" ? "is-owner" : item.role === "owner_wife" ? "is-owner-wife" : ""), item.role === "owner_wife" ? "OWNER'S WIFE" : item.role.toUpperCase())
+                fantzawyaAdminElement("span", "fantz-admin-badge " + (item.role === "owner" ? "is-owner" : item.role === "owner_wife" ? "is-owner-wife" : item.role === "custom_admin" ? "is-custom-admin" : ""), item.role === "owner_wife" ? "OWNER'S WIFE" : item.role === "custom_admin" ? ((item.customRoleIcon || "🛡️") + " " + (item.customRoleName || "CUSTOM ADMIN")) : item.role.toUpperCase())
             );
+            if (item.role === "custom_admin" && item.customRoleColor) details.lastChild.style.color = item.customRoleColor;
             if (item.role === "admin" && item.grantedBy) {
                 const grantActor = profileByUid.get(item.grantedBy);
                 details.append(fantzawyaAdminElement("small", "", "Added by: " + (grantActor?.username || item.grantedBy)));
@@ -6673,6 +6681,7 @@ async function fantzawyaOpenAdminPanel() {
         adminsSection.append(adminsList);
         content.append(adminsSection);
 
+        if (fantzawyaCanAdmin("manage_bans")) {
         const banSection = fantzawyaAdminElement("section", "fantz-admin-section");
         banSection.append(
             fantzawyaAdminElement("h3", "", "⛔ Member Ban Management"),
@@ -6840,7 +6849,9 @@ async function fantzawyaOpenAdminPanel() {
         });
         banSection.append(banList);
         content.append(banSection);
+        }
 
+        if (fantzawyaCanAdmin("deduct_time")) {
         const penaltySection = fantzawyaAdminElement("section", "fantz-admin-section");
         penaltySection.append(
             fantzawyaAdminElement("h3", "", "➖ Add Study Time Deduction"),
@@ -6949,6 +6960,7 @@ async function fantzawyaOpenAdminPanel() {
             penaltyStatus
         );
         content.append(penaltySection);
+        }
 
         if (hasOwnerPrivileges(auth.currentUser)) {
             const creditSection = fantzawyaAdminElement("section", "fantz-admin-section");
@@ -7140,6 +7152,7 @@ async function fantzawyaOpenAdminPanel() {
             content.append(wifeSection);
         }
 
+        if (fantzawyaCanAdmin("view_activity_log")) {
         const activitySection = fantzawyaAdminElement("section", "fantz-admin-section is-wide");
         activitySection.append(
             fantzawyaAdminElement("h3", "", "Activity Log"),
@@ -7190,6 +7203,7 @@ async function fantzawyaOpenAdminPanel() {
         });
         activitySection.append(activityList);
         content.append(activitySection);
+        }
 
         const recentSection = fantzawyaAdminElement("section", "fantz-admin-section is-wide");
         recentSection.append(fantzawyaAdminElement("h3", "", "📋 Recent Study Deductions"));
