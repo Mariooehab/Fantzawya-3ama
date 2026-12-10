@@ -480,7 +480,7 @@ service cloud.firestore {
         && request.resource.data.coverUrl.size() <= 2000
         && request.resource.data.updatedAt == request.time;
 
-      allow update: if isFantzawyaAdmin()
+      allow update: if hasAdminPermission('manage_bans')
         && request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['isBanned', 'banExpiresAt', 'updatedAt'])
         && request.resource.data.isBanned is bool
@@ -503,7 +503,7 @@ service cloud.firestore {
         && (!('isAdmin' in request.resource.data) || request.resource.data.isAdmin is bool)
         && request.resource.data.updatedAt == request.time;
 
-      allow update: if isFantzawyaAdmin()
+      allow update: if hasAdminPermission('deduct_time')
         && request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['studyTimePenaltySeconds', 'studyTimePenaltyUpdatedAt'])
         && request.resource.data.studyTimePenaltySeconds is int
@@ -1516,7 +1516,7 @@ service cloud.firestore {
     
     // ADMIN ACTIVITY LOG: append-only audit trail for administrative actions.
     match /adminActivityLogs/{activityId} {
-      allow read: if isFantzawyaAdmin();
+      allow read: if hasAdminPermission('view_activity_log');
 
       allow create: if isFantzawyaAdmin()
         && request.resource.data.keys().hasOnly([
@@ -1530,7 +1530,7 @@ service cloud.firestore {
         && request.resource.data.action in [
           'ban', 'unban', 'time_deduction_added', 'time_deduction_removed',
           'time_credit_added', 'time_credit_removed', 'admin_granted', 'admin_revoked',
-          'owner_wife_granted', 'owner_wife_revoked', 'custom_role_saved'
+          'owner_wife_granted', 'owner_wife_revoked', 'custom_role_saved', 'custom_role_saved'
         ]
         && request.resource.data.actorUid == request.auth.uid
         && request.resource.data.actorRole is string
@@ -1594,7 +1594,7 @@ service cloud.firestore {
           (request.resource.data.active == false
             && request.resource.data.revokedBy == request.auth.uid
             && (
-              request.resource.data.role == 'admin'
+              request.resource.data.role in ['admin', 'custom_admin']
               || isFantzawyaOwner()
             ))
         );
@@ -1605,9 +1605,9 @@ service cloud.firestore {
     // USER BANS: ban status is enforced by signedIn(); targets can read their own reason.
     match /userBans/{userId} {
       allow read: if request.auth != null
-        && (request.auth.uid == userId || isFantzawyaAdmin());
+        && (request.auth.uid == userId || hasAdminPermission('manage_bans'));
 
-      allow create, update: if isFantzawyaAdmin()
+      allow create, update: if hasAdminPermission('manage_bans')
         && userId != request.auth.uid
         && exists(/databases/$(database)/documents/users/$(userId))
         && get(/databases/$(database)/documents/users/$(userId)).data.email.lower() != 'untiban59@gmail.com'
@@ -1651,10 +1651,10 @@ service cloud.firestore {
 
     // STUDY PENALTIES: members can read only their own deductions; admins manage them.
     match /studyPenalties/{penaltyId} {
-      allow read: if isFantzawyaAdmin()
+      allow read: if hasAdminPermission('deduct_time')
         || (signedIn() && resource.data.uid == request.auth.uid);
 
-      allow create: if isFantzawyaAdmin()
+      allow create: if hasAdminPermission('deduct_time')
         && request.resource.data.keys().hasOnly([
           'uid', 'durationSeconds', 'adjustmentType', 'reason', 'issuedBy', 'issuerRole', 'createdAt'
         ])
@@ -1708,7 +1708,7 @@ service cloud.firestore {
         && request.resource.data.active is bool
         && request.resource.data.permissions is map
         && request.resource.data.permissions.keys().hasOnly([
-          'manage_bans', 'deduct_time', 'view_activity_log', 'manage_members'
+          'manage_bans', 'deduct_time', 'view_activity_log'
         ])
         && request.resource.data.updatedAt == request.time;
       allow delete: if isFantzawyaOwner()
