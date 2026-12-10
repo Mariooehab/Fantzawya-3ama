@@ -475,8 +475,9 @@ service cloud.firestore {
 
       allow update: if isFantzawyaOwner()
         && get(/databases/$(database)/documents/users/$(userId)).data.email == 'jroro1681@gmail.com'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isOwnerWife', 'updatedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isOwnerWife', 'isAdmin', 'updatedAt'])
         && request.resource.data.isOwnerWife is bool
+        && (!('isAdmin' in request.resource.data) || request.resource.data.isAdmin is bool)
         && request.resource.data.updatedAt == request.time;
 
       allow update: if isFantzawyaAdmin()
@@ -1575,6 +1576,7 @@ service cloud.firestore {
         && userId != request.auth.uid
         && exists(/databases/$(database)/documents/users/$(userId))
         && get(/databases/$(database)/documents/users/$(userId)).data.email.lower() != 'untiban59@gmail.com'
+        && get(/databases/$(database)/documents/users/$(userId)).data.email.lower() != 'jroro1681@gmail.com'
         && request.resource.data.keys().hasOnly([
           'uid', 'active', 'permanent', 'expiresAt', 'reason',
           'issuedBy', 'issuedByRole', 'createdAt', 'updatedAt'
