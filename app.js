@@ -6662,7 +6662,7 @@ async function fantzawyaOpenAdminPanel() {
             const reason = banReasonInput.value.trim();
             const target = profileByUid.get(uid);
             if (!uid || !target) { banStatus.textContent = "Choose a member first."; return; }
-            if (target.isOwner === true || uid === auth.currentUser?.uid) { banStatus.textContent = "The Website Owner cannot be banned."; return; }
+            if (target.isOwner === true || target.isOwnerWife === true || uid === auth.currentUser?.uid) { banStatus.textContent = "The Website Owner and Owner's Wife cannot be banned. Remove the special role first if needed."; return; }
             if (!reason) { banStatus.textContent = "Enter a reason for the ban."; return; }
             if (!await appConfirm("Ban " + (target.username || "this member") + (duration === "permanent" ? " permanently?" : " for " + banDurationSelect.selectedOptions[0].textContent + "?"))) return;
 
