@@ -6986,7 +6986,7 @@ async function fantzawyaOpenAdminPanel() {
         content.append(penaltySection);
         }
 
-        if (hasOwnerPrivileges(auth.currentUser)) {
+        if (hasOwnerPrivileges(auth.currentUser) || fantzawyaCanAdmin("add_time")) {
             const creditSection = fantzawyaAdminElement("section", "fantz-admin-section");
             creditSection.append(fantzawyaAdminElement("h3", "", "➕ Add Study Time"), fantzawyaAdminElement("p", "fantz-admin-description", "Owner-only bonus time. It increases effective study totals and leaderboard ranking."));
             const creditUser = document.createElement("select");
@@ -7001,14 +7001,14 @@ async function fantzawyaOpenAdminPanel() {
                 if(!uid){creditStatus.textContent="Choose a member first.";return;}
                 if(!Number.isInteger(h)||!Number.isInteger(m)||h<0||h>8760||m<0||m>59||durationSeconds<1){creditStatus.textContent="Enter a valid time to add.";return;}
                 if(!reason||reason.length>300){creditStatus.textContent="Enter a reason (maximum 300 characters).";return;}
-                if(!hasOwnerPrivileges(auth.currentUser)){creditStatus.textContent="Only the Website Owner can add time.";return;}
+                if(!fantzawyaCanAdmin("add_time")){creditStatus.textContent="Your rank does not have permission to add study time.";return;}
                 creditButton.disabled=true;creditStatus.textContent="Adding study time...";
                 try{
                     const adjustmentRef=doc(collection(db,"studyPenalties")),profileRef=doc(db,"publicProfiles",uid);
                     await runTransaction(db,async tx=>{
                         const snap=await tx.get(profileRef);if(!snap.exists())throw new Error("Member profile not found.");
                         const current=Math.max(0,Math.floor(Number(snap.data().studyTimeCreditSeconds)||0));
-                        tx.set(adjustmentRef,{uid,durationSeconds,adjustmentType:"credit",reason,issuedBy:auth.currentUser.uid,issuerRole:"owner",createdAt:serverTimestamp()});
+                        tx.set(adjustmentRef,{uid,durationSeconds,adjustmentType:"credit",reason,issuedBy:auth.currentUser.uid,issuerRole:isOwnerAccount(auth.currentUser) ? "owner" : fantzawyaAdminRole === "owner_wife" ? "owner_wife" : "admin",createdAt:serverTimestamp()});
                         tx.set(profileRef,{studyTimeCreditSeconds:current+durationSeconds,studyTimeCreditUpdatedAt:serverTimestamp()},{merge:true});
                     });
                     await fantzawyaLogAdminActivity({
@@ -7153,6 +7153,7 @@ async function fantzawyaOpenAdminPanel() {
                 ["manage_bans", "Manage bans · Ban / Unban"],
                 ["deduct_time", "Deduct study time"],
                 ["view_activity_log", "View admin activity log"],
+                ["add_time", "Add / remove bonus study time"],
             ];
             const permissionInputs = {};
             const permissionGrid = fantzawyaAdminElement("div", "fantz-admin-permission-grid");
@@ -7477,7 +7478,7 @@ async function fantzawyaOpenAdminPanel() {
             );
             const removeButton = fantzawyaAdminElement("button", "fantz-admin-action is-danger", "REMOVE");
             removeButton.type = "button";
-            removeButton.hidden = adjustmentType === "credit" && !hasOwnerPrivileges(auth.currentUser);
+            removeButton.hidden = adjustmentType === "credit" && !fantzawyaCanAdmin("add_time");
             removeButton.addEventListener("click", async () => {
                 if (adjustmentType === "credit" && !hasOwnerPrivileges(auth.currentUser)) return;
                 if (!await appConfirm("Remove this " + (adjustmentType === "credit" ? "time addition" : "deduction") + "? The member's effective study time will be recalculated.")) return;
