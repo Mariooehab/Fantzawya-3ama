@@ -7092,6 +7092,206 @@ async function fantzawyaOpenAdminPanel() {
         }
 
         if (isOwnerAccount(auth.currentUser)) {
+            const customRoles = roleDefinitionsSnapshot.docs.map(item => ({ id: item.id, ...item.data() }));
+            const customRoleSection = fantzawyaAdminElement("section", "fantz-admin-section is-wide");
+            customRoleSection.append(
+                fantzawyaAdminElement("h3", "", "🎖️ Custom Admin Ranks"),
+                fantzawyaAdminElement("p", "fantz-admin-description", "Create your own admin ranks, choose their badge, color, and exact permissions. Owner and Owner's Wife always keep full access.")
+            );
+
+            const roleEditorSelect = document.createElement("select");
+            const createOption = document.createElement("option");
+            createOption.value = "";
+            createOption.textContent = "＋ Create a new rank";
+            roleEditorSelect.append(createOption);
+            customRoles.forEach(role => {
+                const option = document.createElement("option");
+                option.value = role.id;
+                option.textContent = (role.icon || "🛡️") + " " + role.name;
+                roleEditorSelect.append(option);
+            });
+            const roleNameInput = document.createElement("input");
+            roleNameInput.type = "text";
+            roleNameInput.maxLength = 32;
+            roleNameInput.placeholder = "Rank name (e.g. Moderator)";
+            const roleIconInput = document.createElement("input");
+            roleIconInput.type = "text";
+            roleIconInput.maxLength = 8;
+            roleIconInput.placeholder = "Badge icon (e.g. 🛡️)";
+            roleIconInput.value = "🛡️";
+            const roleColorInput = document.createElement("input");
+            roleColorInput.type = "color";
+            roleColorInput.value = "#8b5cf6";
+            const permissionDefinitions = [
+                ["manage_bans", "Manage bans · Ban / Unban"],
+                ["deduct_time", "Deduct study time"],
+                ["view_activity_log", "View admin activity log"],
+                ["manage_members", "Manage member tools"]
+            ];
+            const permissionInputs = {};
+            const permissionGrid = fantzawyaAdminElement("div", "fantz-admin-permission-grid");
+            permissionDefinitions.forEach(([key, label]) => {
+                const checkbox = document.createElement("input");
+                checkbox.type = "checkbox";
+                checkbox.checked = false;
+                permissionInputs[key] = checkbox;
+                permissionGrid.append(fantzawyaAdminField(label, checkbox));
+            });
+            const roleSaveButton = fantzawyaAdminElement("button", "fantz-admin-action", "SAVE RANK");
+            roleSaveButton.type = "button";
+            const roleDeleteButton = fantzawyaAdminElement("button", "fantz-admin-action is-danger", "DELETE RANK");
+            roleDeleteButton.type = "button";
+            const roleEditorStatus = fantzawyaAdminElement("p", "fantz-admin-status", "");
+
+            const loadRoleEditor = roleId => {
+                const selected = customRoles.find(role => role.id === roleId);
+                roleNameInput.value = selected?.name || "";
+                roleIconInput.value = selected?.icon || "🛡️";
+                roleColorInput.value = /^#[0-9a-f]{6}$/i.test(selected?.color || "") ? selected.color : "#8b5cf6";
+                permissionDefinitions.forEach(([key]) => permissionInputs[key].checked = selected?.permissions?.[key] === true);
+                roleDeleteButton.hidden = !selected;
+                roleEditorStatus.textContent = selected ? "Editing: " + selected.name : "Create a new custom rank.";
+            };
+            roleEditorSelect.addEventListener("change", () => loadRoleEditor(roleEditorSelect.value));
+            loadRoleEditor("");
+
+            roleSaveButton.addEventListener("click", async () => {
+                const name = roleNameInput.value.trim();
+                const icon = roleIconInput.value.trim() || "🛡️";
+                const color = roleColorInput.value;
+                if (name.length < 2 || name.length > 32) { roleEditorStatus.textContent = "Rank name must be 2–32 characters."; return; }
+                const permissions = Object.fromEntries(permissionDefinitions.map(([key]) => [key, permissionInputs[key].checked]));
+                roleSaveButton.disabled = true;
+                roleEditorStatus.textContent = "Saving rank...";
+                try {
+                    const selectedId = roleEditorSelect.value;
+                    const roleRef = selectedId ? doc(db, "adminRoleDefinitions", selectedId) : doc(collection(db, "adminRoleDefinitions"));
+                    const existing = customRoles.find(role => role.id === selectedId);
+                    const payload = {
+                        name, icon, color, active: true, permissions,
+                        ...(existing?.createdAt ? {} : { createdAt: serverTimestamp() }),
+                        updatedAt: serverTimestamp()
+                    };
+                    await setDoc(roleRef, payload, { merge: true });
+                    await fantzawyaLogAdminActivity({
+                        action: "custom_role_saved",
+                        targetUid: "",
+                        targetUsername: name,
+                        details: "Custom admin rank created or updated: " + name
+                    });
+                    roleEditorStatus.textContent = "Rank saved. Reload the Admin Control Center to refresh role lists.";
+                    appAlert("Custom rank saved successfully.");
+                    await fantzawyaOpenAdminPanelRefresh();
+                } catch (error) {
+                    console.error("Could not save custom admin rank:", error);
+                    roleEditorStatus.textContent = "Could not save rank (" + (error.code || error.message || "error") + ").";
+                } finally { roleSaveButton.disabled = false; }
+            });
+
+            roleDeleteButton.addEventListener("click", async () => {
+                const selectedId = roleEditorSelect.value;
+                if (!selectedId) return;
+                if (activeAdmins.some(admin => admin.role === "custom_admin" && admin.customRoleId === selectedId)) {
+                    roleEditorStatus.textContent = "This rank is assigned to an admin. Reassign or revoke it first.";
+                    return;
+                }
+                if (!await appConfirm("Delete this custom rank permanently?")) return;
+                roleDeleteButton.disabled = true;
+                try {
+                    await deleteDoc(doc(db, "adminRoleDefinitions", selectedId));
+                    appAlert("Rank deleted.");
+                    await fantzawyaOpenAdminPanelRefresh();
+                } catch (error) {
+                    console.error("Could not delete custom admin rank:", error);
+                    roleEditorStatus.textContent = "Could not delete rank (" + (error.code || error.message || "error") + ").";
+                } finally { roleDeleteButton.disabled = false; }
+            });
+
+            customRoleSection.append(
+                fantzawyaAdminField("Select rank to edit", roleEditorSelect),
+                fantzawyaAdminField("Rank name", roleNameInput),
+                fantzawyaAdminField("Badge icon / logo", roleIconInput),
+                fantzawyaAdminField("Badge color", roleColorInput),
+                fantzawyaAdminElement("h4", "", "Permissions"),
+                permissionGrid,
+                fantzawyaAdminElement("div", "fantz-admin-button-row")
+            );
+            customRoleSection.querySelector(".fantz-admin-button-row").append(roleSaveButton, roleDeleteButton);
+            customRoleSection.append(roleEditorStatus);
+
+            const assignTitle = fantzawyaAdminElement("h4", "", "Assign a rank to a member");
+            const assignMemberSelect = document.createElement("select");
+            profiles.filter(profile => profile.uid !== auth.currentUser.uid && profile.isOwner !== true && profile.isOwnerWife !== true)
+                .sort((a, b) => (a.username || "").localeCompare(b.username || ""))
+                .forEach(profile => {
+                    const option = document.createElement("option");
+                    option.value = profile.uid;
+                    option.textContent = profile.username || profile.uid;
+                    assignMemberSelect.append(option);
+                });
+            const assignRoleSelect = document.createElement("select");
+            customRoles.filter(role => role.active !== false).forEach(role => {
+                const option = document.createElement("option");
+                option.value = role.id;
+                option.textContent = (role.icon || "🛡️") + " " + role.name;
+                assignRoleSelect.append(option);
+            });
+            const assignRoleButton = fantzawyaAdminElement("button", "fantz-admin-action", "ASSIGN CUSTOM RANK");
+            assignRoleButton.type = "button";
+            const assignRoleStatus = fantzawyaAdminElement("p", "fantz-admin-status", "");
+            assignRoleButton.disabled = !assignMemberSelect.value || !assignRoleSelect.value;
+            assignRoleButton.addEventListener("click", async () => {
+                const targetUid = assignMemberSelect.value;
+                const selectedRole = customRoles.find(role => role.id === assignRoleSelect.value);
+                if (!targetUid || !selectedRole) { assignRoleStatus.textContent = "Choose a member and a rank first."; return; }
+                if (!await appConfirm("Assign " + selectedRole.name + " to " + (assignMemberSelect.selectedOptions[0]?.textContent || "this member") + "?")) return;
+                assignRoleButton.disabled = true;
+                assignRoleStatus.textContent = "Assigning rank...";
+                try {
+                    const roleRef = doc(db, "adminRoles", targetUid);
+                    const profileRef = doc(db, "publicProfiles", targetUid);
+                    await runTransaction(db, async transaction => {
+                        const [oldRole, profileSnap] = await Promise.all([transaction.get(roleRef), transaction.get(profileRef)]);
+                        if (!profileSnap.exists()) throw new Error("Member public profile not found.");
+                        if (oldRole.exists() && oldRole.data()?.active === true && oldRole.data()?.role === "owner_wife") throw new Error("The Owner's Wife role cannot be changed here.");
+                        transaction.set(roleRef, {
+                            uid: targetUid,
+                            role: "custom_admin",
+                            customRoleId: selectedRole.id,
+                            customRoleName: selectedRole.name,
+                            customRoleIcon: selectedRole.icon || "🛡️",
+                            customRoleColor: selectedRole.color || "#8b5cf6",
+                            active: true,
+                            createdAt: oldRole.exists() ? (oldRole.data().createdAt || serverTimestamp()) : serverTimestamp(),
+                            updatedAt: serverTimestamp(),
+                            grantedBy: auth.currentUser.uid
+                        }, { merge: true });
+                        transaction.update(profileRef, {
+                            isAdmin: true,
+                            adminRoleName: selectedRole.name,
+                            adminRoleIcon: selectedRole.icon || "🛡️",
+                            adminRoleColor: selectedRole.color || "#8b5cf6",
+                            updatedAt: serverTimestamp()
+                        });
+                    });
+                    await fantzawyaLogAdminActivity({
+                        action: "admin_granted",
+                        targetUid,
+                        targetUsername: assignMemberSelect.selectedOptions[0]?.textContent || targetUid,
+                        details: "Custom rank assigned: " + selectedRole.name
+                    });
+                    appAlert("Custom rank assigned successfully.");
+                    await fantzawyaOpenAdminPanelRefresh();
+                } catch (error) {
+                    console.error("Could not assign custom rank:", error);
+                    assignRoleStatus.textContent = "Could not assign rank (" + (error.code || error.message || "error") + ").";
+                } finally { assignRoleButton.disabled = false; }
+            });
+            customRoleSection.append(assignTitle, fantzawyaAdminField("Select member", assignMemberSelect), fantzawyaAdminField("Select custom rank", assignRoleSelect), assignRoleButton, assignRoleStatus);
+            content.append(customRoleSection);
+        }
+
+        if (isOwnerAccount(auth.currentUser)) {
             const wifeSection = fantzawyaAdminElement("section", "fantz-admin-section");
             wifeSection.append(
                 fantzawyaAdminElement("h3", "", "💗 Owner's Wife"),
