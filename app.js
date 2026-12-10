@@ -30,7 +30,8 @@ import {
     reauthenticateWithCredential,
     updateEmail,
     updatePassword,
-    getIdToken
+    getIdToken,
+    getIdTokenResult
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
 
 import {
@@ -49,6 +50,7 @@ import {
     limit,
     onSnapshot,
     runTransaction,
+    writeBatch,
     Timestamp
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 
@@ -7057,54 +7059,99 @@ async function fantzawyaOpenAdminPanel() {
                 if (!roleSelect.value) { roleStatus.textContent = "Choose a member first."; return; }
                 const selectedName = roleSelect.options[roleSelect.selectedIndex]?.textContent || "this member";
                 if (!await appConfirm((action === "grant" ? "Grant" : "Revoke") + " admin access for " + selectedName + "?")) return;
+
                 grantButton.disabled = true;
                 revokeButton.disabled = true;
-                roleStatus.textContent = "Updating role...";
+                roleStatus.textContent = "Verifying Owner account...";
+                let stage = "verify-owner";
+                let targetUid = roleSelect.value;
+                let actor = auth.currentUser;
+                let tokenEmail = "";
+
                 try {
-                    const targetUid = roleSelect.value;
-                    if (!auth.currentUser || targetUid === auth.currentUser.uid) {
+                    if (!actor || targetUid === actor.uid) {
                         throw new Error("The Owner account cannot be changed.");
                     }
+
+                    // Refresh the Firebase ID token so Firestore Rules receive the latest
+                    // verified email claim instead of a potentially stale cached token.
+                    await actor.getIdToken(true);
+                    const tokenResult = await getIdTokenResult(actor);
+                    tokenEmail = String(tokenResult.claims?.email || "").trim().toLowerCase();
+
+                    if (auth.currentUser?.uid !== actor.uid) {
+                        throw new Error("Your sign-in changed. Please sign in again.");
+                    }
+                    if (tokenEmail !== OWNER_EMAIL) {
+                        throw new Error("owner-auth-mismatch: Firestore did not receive the Website Owner email claim. Sign in with the Owner account and verify its email.");
+                    }
+
                     const roleRef = doc(db, "adminRoles", targetUid);
                     const publicProfileRef = doc(db, "publicProfiles", targetUid);
-                    await runTransaction(db, async transaction => {
-                        const [existingRole, publicProfile] = await Promise.all([
-                            transaction.get(roleRef),
-                            transaction.get(publicProfileRef)
-                        ]);
-                        if (!publicProfile.exists()) throw new Error("Member public profile not found.");
-                        const roleData = {
-                            uid: targetUid,
-                            role: "admin",
-                            active: action === "grant",
-                            createdAt: existingRole.exists() && existingRole.data()?.createdAt?.toDate ? existingRole.data().createdAt : serverTimestamp(),
-                            updatedAt: serverTimestamp(),
-                            ...(action === "grant"
-                                ? { grantedBy: auth.currentUser.uid }
-                                : { revokedBy: auth.currentUser.uid })
-                        };
-                        // Replace the role document instead of merging it.
-                        // Legacy extra fields can violate firestore.rules hasOnly() validation.
-                        transaction.set(roleRef, roleData);
-                        transaction.update(publicProfileRef, {
-                            isAdmin: action === "grant",
-                            adminRoleName: "",
-                            adminRoleIcon: "",
-                            adminRoleColor: "",
-                            updatedAt: serverTimestamp()
-                        });
+
+                    stage = "read-target-documents";
+                    roleStatus.textContent = "Checking member records...";
+                    const [existingRole, publicProfile] = await Promise.all([
+                        getDoc(roleRef),
+                        getDoc(publicProfileRef)
+                    ]);
+
+                    if (!publicProfile.exists()) {
+                        throw new Error("Member public profile not found.");
+                    }
+
+                    const roleData = {
+                        uid: targetUid,
+                        role: "admin",
+                        active: action === "grant",
+                        createdAt: existingRole.exists() && existingRole.data()?.createdAt?.toDate
+                            ? existingRole.data().createdAt
+                            : serverTimestamp(),
+                        updatedAt: serverTimestamp(),
+                        ...(action === "grant"
+                            ? { grantedBy: actor.uid }
+                            : { revokedBy: actor.uid })
+                    };
+
+                    // Keep both documents atomic, while making read and write failures
+                    // distinguishable in the diagnostic output.
+                    stage = "commit-role-and-profile";
+                    roleStatus.textContent = "Saving admin access...";
+                    const batch = writeBatch(db);
+                    // Replace the role document so legacy fields cannot violate hasOnly().
+                    batch.set(roleRef, roleData);
+                    batch.update(publicProfileRef, {
+                        isAdmin: action === "grant",
+                        adminRoleName: "",
+                        adminRoleIcon: "",
+                        adminRoleColor: "",
+                        updatedAt: serverTimestamp()
                     });
+                    await batch.commit();
+
+                    stage = "write-activity-log";
                     await fantzawyaLogAdminActivity({
                         action: action === "grant" ? "admin_granted" : "admin_revoked",
                         targetUid,
                         targetUsername: selectedName,
                         details: action === "grant" ? "Admin access granted." : "Admin access revoked."
                     });
+
                     appAlert(action === "grant" ? "Admin access granted successfully." : "Admin access revoked successfully.");
                     await fantzawyaOpenAdminPanelRefresh();
                 } catch (error) {
-                    console.error("Could not update admin role:", error);
-                    roleStatus.textContent = "Could not update role (" + (error.code || error.message || "error") + ").";
+                    console.error("Could not update admin role:", {
+                        stage,
+                        code: error.code || "unknown",
+                        message: error.message || String(error),
+                        actorEmail: actor?.email || "",
+                        tokenEmail,
+                        actorUid: actor?.uid || "",
+                        targetUid,
+                        projectId: db.app.options.projectId,
+                        error
+                    });
+                    roleStatus.textContent = "Could not update role during " + stage + " (" + (error.code || error.message || "error") + ").";
                 } finally {
                     grantButton.disabled = false;
                     revokeButton.disabled = false;
