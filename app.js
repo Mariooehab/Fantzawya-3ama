@@ -154,6 +154,15 @@ function appendOwnerTag(target, text = "👑 OWNER & MAKER", extraClass = "") {
     target.append(tag);
 }
 
+function appendCustomAdminTag(target, profile = {}) {
+    if (!target || target.querySelector?.(".owner-tag") || !profile.adminRoleName) return;
+    const tag = document.createElement("span");
+    tag.className = "owner-tag custom-admin-tag";
+    tag.textContent = (profile.adminRoleIcon || "🛡️") + " " + String(profile.adminRoleName).toUpperCase();
+    tag.style.setProperty("--custom-role-color", /^#[0-9a-f]{6}$/i.test(profile.adminRoleColor || "") ? profile.adminRoleColor : "#8b5cf6");
+    target.append(tag);
+}
+
 const requiredReligionDialog = document.getElementById("requiredReligionDialog");
 const requiredReligionSelect = document.getElementById("requiredReligionSelect");
 const requiredReligionSave = document.getElementById("requiredReligionSave");
@@ -2402,6 +2411,7 @@ async function searchFriend() {
         const name = document.createElement("strong"); name.textContent = person.username;
         if (person.isOwner === true) appendOwnerTag(name, "👑 OWNER");
         else if (person.isOwnerWife === true) appendOwnerTag(name, "💗 OWNER'S WIFE", "owner-wife-tag");
+        else if (person.isAdmin === true && person.adminRoleName) appendCustomAdminTag(name, person);
         else if (person.isAdmin === true) appendOwnerTag(name, "🛡️ ADMIN", "admin-tag");
         const add = document.createElement("button"); add.type = "button"; add.className = "community-action-btn"; add.textContent = "ADD FRIEND";
         add.addEventListener("click", () => sendFriendRequest(person, add));
@@ -2511,6 +2521,7 @@ async function loadFriends(uid) {
             const label = document.createElement("strong"); label.textContent = person.username || "Friend";
             if (person.isOwner === true) appendOwnerTag(label, "👑 OWNER");
             else if (person.isOwnerWife === true) appendOwnerTag(label, "💗 OWNER'S WIFE", "owner-wife-tag");
+            else if (person.isAdmin === true && person.adminRoleName) appendCustomAdminTag(label, person);
             else if (person.isAdmin === true) appendOwnerTag(label, "🛡️ ADMIN", "admin-tag");
             if (person.isOwner === true) avatar.classList.add("owner-avatar");
             if (person.isOwnerWife === true) avatar.classList.add("owner-wife-avatar");
@@ -2656,6 +2667,7 @@ async function openFriendProfile(person, favorite) {
     friendName.querySelectorAll(".owner-tag").forEach(tag => tag.remove());
     if (person.isOwner === true) appendOwnerTag(friendName, "👑 WEBSITE OWNER & MAKER", "owner-tag-large");
     else if (person.isOwnerWife === true) appendOwnerTag(friendName, "💗 OWNER'S WIFE", "owner-wife-tag owner-tag-large");
+    else if (person.isAdmin === true && person.adminRoleName) appendCustomAdminTag(friendName, person);
     else if (person.isAdmin === true) appendOwnerTag(friendName, "🛡️ ADMIN", "owner-tag-large admin-tag");
     avatar.classList.toggle("owner-avatar", person.isOwner === true);
     avatar.classList.toggle("owner-wife-avatar", person.isOwnerWife === true);
@@ -5628,6 +5640,7 @@ async function loadWeeklyLeaderboard(currentUid) {
             name.textContent = member.username + (member.uid === currentUid ? " (YOU)" : "");
             if (member.profile.isOwner === true) appendOwnerTag(name, "👑 OWNER");
             else if (member.profile.isOwnerWife === true) appendOwnerTag(name, "💗 OWNER'S WIFE", "owner-wife-tag");
+            else if (member.profile.isAdmin === true && member.profile.adminRoleName) appendCustomAdminTag(name, member.profile);
             else if (member.profile.isAdmin === true) appendOwnerTag(name, "🛡️ ADMIN", "admin-tag");
             left.append(rank, name);
             if (member.isBanned) {
@@ -6509,7 +6522,7 @@ async function fantzawyaLogAdminActivity({ action, targetUid = "", targetUsernam
         await addDoc(collection(db, "adminActivityLogs"), {
             action: String(action || "unknown").slice(0, 60),
             actorUid: actor.uid,
-            actorRole: isOwnerAccount(actor) ? "owner" : fantzawyaAdminRole,
+            actorRole: isOwnerAccount(actor) ? "owner" : fantzawyaAdminRole === "custom_admin" ? "admin" : fantzawyaAdminRole,
             actorUsername: String(currentProfile?.username || actor.displayName || actor.email || "Admin").slice(0, 80),
             targetUid: String(targetUid || "").slice(0, 128),
             targetUsername: String(targetUsername || "").slice(0, 80),
@@ -6594,7 +6607,7 @@ async function fantzawyaOpenAdminPanel() {
             });
         }
         activeAdmins.sort((a, b) => {
-            const order = { owner: 0, owner_wife: 1, admin: 2 };
+            const order = { owner: 0, owner_wife: 1, admin: 2, custom_admin: 3 };
             return (order[a.role] ?? 9) - (order[b.role] ?? 9) || a.username.localeCompare(b.username);
         });
 
@@ -6632,7 +6645,7 @@ async function fantzawyaOpenAdminPanel() {
                 const grantActor = profileByUid.get(item.grantedBy);
                 details.append(fantzawyaAdminElement("small", "", "Added by: " + (grantActor?.username || item.grantedBy)));
             }
-            if ((item.role === "admin" && hasOwnerPrivileges(auth.currentUser)) || (item.role === "owner_wife" && isOwnerAccount(auth.currentUser))) {
+            if ((["admin", "custom_admin"].includes(item.role) && hasOwnerPrivileges(auth.currentUser)) || (item.role === "owner_wife" && isOwnerAccount(auth.currentUser))) {
                 const removeAdminButton = fantzawyaAdminElement("button", "fantz-admin-action is-danger", item.role === "owner_wife" ? "REMOVE OWNER'S WIFE" : "REMOVE ADMIN");
                 removeAdminButton.type = "button";
                 removeAdminButton.addEventListener("click", async () => {
@@ -6648,10 +6661,12 @@ async function fantzawyaOpenAdminPanel() {
                             ]);
                             if (!roleSnap.exists() || roleSnap.data()?.active !== true) throw new Error("This member no longer has an active role.");
                             if (item.role === "owner_wife" && roleSnap.data()?.role !== "owner_wife") throw new Error("The Owner's Wife role has changed.");
-                            if (profileSnap.exists()) transaction.update(publicRef, item.role === "owner_wife" ? { isOwnerWife: false, updatedAt: serverTimestamp() } : { isAdmin: false, updatedAt: serverTimestamp() });
+                            if (profileSnap.exists()) transaction.update(publicRef, item.role === "owner_wife"
+                                ? { isOwnerWife: false, updatedAt: serverTimestamp() }
+                                : { isAdmin: false, adminRoleName: "", adminRoleIcon: "", adminRoleColor: "", updatedAt: serverTimestamp() });
                             transaction.set(roleRef, {
                                 uid: item.uid,
-                                role: item.role === "owner_wife" ? "owner_wife" : "admin",
+                                role: item.role === "owner_wife" ? "owner_wife" : item.role === "custom_admin" ? "custom_admin" : "admin",
                                 active: false,
                                 createdAt: roleSnap.data().createdAt || serverTimestamp(),
                                 updatedAt: serverTimestamp(),
@@ -6750,7 +6765,7 @@ async function fantzawyaOpenAdminPanel() {
                         expiresAt,
                         reason,
                         issuedBy: auth.currentUser.uid,
-                        issuedByRole: fantzawyaAdminRole,
+                        issuedByRole: fantzawyaAdminRole === "custom_admin" ? "admin" : fantzawyaAdminRole,
                         createdAt: oldBan.createdAt || serverTimestamp(),
                         updatedAt: serverTimestamp()
                     });
@@ -6922,7 +6937,7 @@ async function fantzawyaOpenAdminPanel() {
                         adjustmentType: "deduction",
                         reason,
                         issuedBy: auth.currentUser.uid,
-                        issuerRole: fantzawyaAdminRole,
+                        issuerRole: fantzawyaAdminRole === "custom_admin" ? "admin" : fantzawyaAdminRole,
                         createdAt: serverTimestamp()
                     });
                     transaction.set(profileRef, {
