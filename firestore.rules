@@ -62,7 +62,7 @@ service cloud.firestore {
         || (
           isFantzawyaActiveAdmin()
           && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.role == 'admin'
-          && permission in ['manage_bans', 'deduct_time', 'view_activity_log', 'manage_members']
+          && permission in ['manage_bans', 'deduct_time', 'view_activity_log']
         )
         || (
           isFantzawyaActiveAdmin()
@@ -1530,7 +1530,7 @@ service cloud.firestore {
         && request.resource.data.action in [
           'ban', 'unban', 'time_deduction_added', 'time_deduction_removed',
           'time_credit_added', 'time_credit_removed', 'admin_granted', 'admin_revoked',
-          'owner_wife_granted', 'owner_wife_revoked'
+          'owner_wife_granted', 'owner_wife_revoked', 'custom_role_saved'
         ]
         && request.resource.data.actorUid == request.auth.uid
         && request.resource.data.actorRole is string
