@@ -6988,7 +6988,7 @@ async function fantzawyaOpenAdminPanel() {
 
         if (hasOwnerPrivileges(auth.currentUser) || fantzawyaCanAdmin("add_time")) {
             const creditSection = fantzawyaAdminElement("section", "fantz-admin-section");
-            creditSection.append(fantzawyaAdminElement("h3", "", "➕ Add Study Time"), fantzawyaAdminElement("p", "fantz-admin-description", "Owner-only bonus time. It increases effective study totals and leaderboard ranking."));
+            creditSection.append(fantzawyaAdminElement("h3", "", "➕ Add Study Time"), fantzawyaAdminElement("p", "fantz-admin-description", "Bonus time for admins whose custom rank has the Add / Remove Bonus Time permission."));
             const creditUser = document.createElement("select");
             profiles.slice().sort((a,b)=>(a.username||"").localeCompare(b.username||"")).forEach(p=>{const o=document.createElement("option");o.value=p.uid;o.textContent=p.username||p.uid;creditUser.append(o);});
             const creditHours=document.createElement("input");creditHours.type="number";creditHours.min="0";creditHours.max="8760";creditHours.step="1";creditHours.value="0";
