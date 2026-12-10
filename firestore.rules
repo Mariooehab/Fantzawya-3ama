@@ -1595,7 +1595,8 @@ service cloud.firestore {
         && request.resource.data.uid == userId
         && request.resource.data.role in ['admin', 'owner_wife', 'custom_admin']
         && (
-          ((request.resource.data.role == 'admin' || request.resource.data.role == 'custom_admin') && isFantzawyaOwnerOrWife())
+          (request.resource.data.role == 'admin' && isFantzawyaOwnerOrWife())
+          || (request.resource.data.role == 'custom_admin' && isFantzawyaOwner())
           || (request.resource.data.role == 'owner_wife' && isFantzawyaOwner()
             && request.resource.data.email == 'jroro1681@gmail.com'
             && get(/databases/$(database)/documents/users/$(userId)).data.email == 'jroro1681@gmail.com')
