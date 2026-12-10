@@ -7046,3 +7046,27 @@ scrollbar-color: #6546a5 #0b0a14;
 #page-profile .profile-cover .cover-label {
     z-index: 2;
 }
+
+
+/* Owner's Wife — pink identity, separate from the gold Website Owner */
+.owner-wife-tag {
+    border-color: rgba(255, 105, 180, .55);
+    background: linear-gradient(120deg, rgba(255, 105, 180, .22), rgba(225, 85, 170, .12));
+    color: #ff9bd0;
+    box-shadow: 0 0 12px rgba(255, 105, 180, .16);
+}
+.owner-wife-profile-badge {
+    color: #ff9bd0 !important;
+    border-color: rgba(255, 105, 180, .5) !important;
+    background: rgba(255, 105, 180, .13) !important;
+}
+.owner-wife-avatar {
+    position: relative;
+    outline: 2px solid rgba(255, 105, 180, .9);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px rgba(255, 105, 180, .12), 0 0 18px rgba(255, 105, 180, .22) !important;
+}
+.fantz-admin-badge.is-owner-wife {
+    color: #ff9bd0;
+    background: rgba(255, 105, 180, .15);
+}
