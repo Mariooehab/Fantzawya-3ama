@@ -71,7 +71,7 @@ const examDateInput = document.getElementById("examDate");
 function showPage(pageName) {
     const validPages = ["overview", "study", "prayers", "exams", "challenges", "leaderboard", "friends", "league", "todo", "backlog", "profile", "admin"];
     const canOpenPrayerPage = pageName !== "prayers" || currentProfile?.religion === "muslim";
-    const canOpenAdminPage = pageName !== "admin" || ["owner", "admin"].includes(fantzawyaAdminRole);
+    const canOpenAdminPage = pageName !== "admin" || ["owner", "owner_wife", "admin"].includes(fantzawyaAdminRole);
     const selected = validPages.includes(pageName) && canOpenPrayerPage && canOpenAdminPage ? pageName : "overview";
     document.querySelectorAll(".app-page").forEach(page => page.classList.toggle("active", page.dataset.page === selected));
     document.querySelectorAll("[data-page]").forEach(link => link.classList.toggle("active", link.dataset.page === selected));
@@ -6477,7 +6477,7 @@ function fantzawyaAdminField(labelText, input) {
 }
 
 async function fantzawyaOpenAdminPanel() {
-    if (!["owner", "admin"].includes(fantzawyaAdminRole)) {
+    if (!["owner", "owner_wife", "admin"].includes(fantzawyaAdminRole)) {
         appAlert("You do not have permission to access the Admin Panel.");
         return;
     }
@@ -6948,7 +6948,7 @@ async function fantzawyaOpenAdminPanel() {
             const roleSelect = document.createElement("select");
             roleSelect.id = "fantzawyaRoleUser";
             profiles
-                .filter(profile => profile.uid !== auth.currentUser?.uid && profile.isOwner !== true)
+                .filter(profile => profile.uid !== auth.currentUser?.uid && profile.isOwner !== true && profile.isOwnerWife !== true)
                 .sort((a, b) => (a.username || "").localeCompare(b.username || ""))
                 .forEach(profile => {
                     const option = document.createElement("option");
@@ -7026,6 +7026,66 @@ async function fantzawyaOpenAdminPanel() {
             content.append(roleSection);
         }
 
+        if (isOwnerAccount(auth.currentUser)) {
+            const wifeSection = fantzawyaAdminElement("section", "fantz-admin-section");
+            wifeSection.append(
+                fantzawyaAdminElement("h3", "", "💗 Owner's Wife"),
+                fantzawyaAdminElement("p", "fantz-admin-description", "Appoint the special Owner's Wife role by Firebase Authentication UID. Only the Website Owner can appoint or remove this role.")
+            );
+            const wifeUidInput = document.createElement("input");
+            wifeUidInput.type = "text";
+            wifeUidInput.placeholder = "Firebase Authentication UID";
+            wifeUidInput.autocomplete = "off";
+            const appointWifeButton = fantzawyaAdminElement("button", "fantz-admin-action", "APPOINT OWNER'S WIFE");
+            const wifeStatus = fantzawyaAdminElement("p", "fantz-admin-status", "");
+            appointWifeButton.type = "button";
+            appointWifeButton.addEventListener("click", async () => {
+                const targetUid = wifeUidInput.value.trim();
+                if (!targetUid || targetUid.length < 10 || targetUid === auth.currentUser?.uid) {
+                    wifeStatus.textContent = "Enter a valid UID for a different member account.";
+                    return;
+                }
+                if (!await appConfirm("Appoint this account as the Owner's Wife?")) return;
+                appointWifeButton.disabled = true;
+                wifeStatus.textContent = "Assigning role...";
+                try {
+                    const roleRef = doc(db, "adminRoles", targetUid);
+                    const profileRef = doc(db, "publicProfiles", targetUid);
+                    await runTransaction(db, async transaction => {
+                        const [roleSnap, profileSnap] = await Promise.all([transaction.get(roleRef), transaction.get(profileRef)]);
+                        if (!profileSnap.exists()) throw new Error("No public profile exists for this UID. Verify the UID and that the account has signed in at least once.");
+                        if (roleSnap.exists() && roleSnap.data()?.active === true && roleSnap.data()?.role === "owner_wife") throw new Error("This account is already appointed.");
+                        transaction.set(roleRef, {
+                            uid: targetUid,
+                            role: "owner_wife",
+                            active: true,
+                            email: OWNER_WIFE_EMAIL,
+                            createdAt: roleSnap.exists() ? (roleSnap.data().createdAt || serverTimestamp()) : serverTimestamp(),
+                            updatedAt: serverTimestamp(),
+                            grantedBy: auth.currentUser.uid
+                        }, { merge: true });
+                        transaction.update(profileRef, { isOwnerWife: true, isAdmin: false, updatedAt: serverTimestamp() });
+                    });
+                    await fantzawyaLogAdminActivity({
+                        action: "owner_wife_granted",
+                        targetUid,
+                        targetUsername: profiles.find(profile => profile.uid === targetUid)?.username || targetUid,
+                        details: "Owner's Wife role appointed by the Website Owner."
+                    });
+                    wifeStatus.textContent = "Owner's Wife role assigned successfully.";
+                    wifeUidInput.value = "";
+                    await fantzawyaOpenAdminPanelRefresh();
+                } catch (error) {
+                    console.error("Could not appoint Owner's Wife:", error);
+                    wifeStatus.textContent = "Could not assign role (" + (error.code || error.message || "error") + ").";
+                } finally {
+                    appointWifeButton.disabled = false;
+                }
+            });
+            wifeSection.append(fantzawyaAdminField("Firebase Authentication UID", wifeUidInput), appointWifeButton, wifeStatus);
+            content.append(wifeSection);
+        }
+
         const activitySection = fantzawyaAdminElement("section", "fantz-admin-section is-wide");
         activitySection.append(
             fantzawyaAdminElement("h3", "", "Activity Log"),
@@ -7041,6 +7101,8 @@ async function fantzawyaOpenAdminPanel() {
             time_credit_removed: "Added study time removed",
             admin_granted: "Admin access granted",
             admin_revoked: "Admin access revoked",
+            owner_wife_granted: "Owner's Wife appointed",
+            owner_wife_revoked: "Owner's Wife role removed",
             owner_wife_granted: "Owner's Wife appointed",
             owner_wife_revoked: "Owner's Wife role removed"
         };
