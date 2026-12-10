@@ -6507,7 +6507,8 @@ async function fantzawyaOpenAdminPanel() {
             .map(item => ({
                 uid: item.id,
                 username: profileByUid.get(item.id)?.username || "Unknown Member",
-                role: "admin"
+                role: "admin",
+                grantedBy: item.data()?.grantedBy || ""
             }));
         const ownerProfile = profiles.find(profile => profile.isOwner === true)
             || (isOwnerAccount(auth.currentUser) ? profileByUid.get(auth.currentUser.uid) : null);
@@ -6549,6 +6550,10 @@ async function fantzawyaOpenAdminPanel() {
                 fantzawyaAdminElement("small", "", "UID: " + item.uid),
                 fantzawyaAdminElement("span", "fantz-admin-badge " + (item.role === "owner" ? "is-owner" : ""), item.role.toUpperCase())
             );
+            if (item.role === "admin" && item.grantedBy) {
+                const grantActor = profileByUid.get(item.grantedBy);
+                details.append(fantzawyaAdminElement("small", "", "Added by: " + (grantActor?.username || item.grantedBy)));
+            }
             if (item.role === "admin" && isOwnerAccount(auth.currentUser)) {
                 const removeAdminButton = fantzawyaAdminElement("button", "fantz-admin-action is-danger", "REMOVE ADMIN");
                 removeAdminButton.type = "button";
@@ -6716,7 +6721,8 @@ async function fantzawyaOpenAdminPanel() {
             const details = fantzawyaAdminElement("div", "fantz-admin-row-details");
             details.append(
                 fantzawyaAdminElement("strong", "", profile?.username || ban.uid),
-                fantzawyaAdminElement("small", "", (ban.permanent ? "Permanent" : "Until " + new Date(ban.expiresAt.toMillis()).toLocaleString()) + " · " + (ban.reason || "No reason"))
+                fantzawyaAdminElement("small", "", (ban.permanent ? "Permanent" : "Until " + new Date(ban.expiresAt.toMillis()).toLocaleString()) + " · " + (ban.reason || "No reason")),
+                fantzawyaAdminElement("small", "", "Issued by: " + (profileByUid.get(ban.issuedBy)?.username || (ban.issuedByRole === "owner" ? "Website Owner" : "Admin")))
             );
             const unbanButton = fantzawyaAdminElement("button", "fantz-admin-action", "UNBAN");
             unbanButton.type = "button";
@@ -6751,6 +6757,7 @@ async function fantzawyaOpenAdminPanel() {
                     });
                     row.remove();
                     appAlert("Member has been unbanned.");
+                    await fantzawyaOpenAdminPanelRefresh();
                 } catch (error) {
                     console.error("Could not unban member:", error);
                     unbanButton.disabled = false;
@@ -6853,6 +6860,7 @@ async function fantzawyaOpenAdminPanel() {
                 }
                 penaltyStatus.textContent = "Study time deduction added successfully.";
                 reasonInput.value = "";
+                await fantzawyaOpenAdminPanelRefresh();
             } catch (error) {
                 console.error("Could not add study penalty:", error);
                 penaltyStatus.textContent = "Could not add deduction (" + (error.code || error.message || "error") + ").";
@@ -6904,6 +6912,7 @@ async function fantzawyaOpenAdminPanel() {
                     });
                     if(currentProfile&&auth.currentUser?.uid===uid){currentProfile.studyTimeCreditSeconds=Math.max(0,Math.floor(Number(currentProfile.studyTimeCreditSeconds)||0))+durationSeconds;await loadStudyStats(uid);}
                     creditStatus.textContent="Study time added successfully.";creditReason.value="";creditHours.value="0";creditMinutes.value="30";
+                    await fantzawyaOpenAdminPanelRefresh();
                 }catch(error){console.error("Could not add study-time credit:",error);creditStatus.textContent="Could not add time ("+(error.code||error.message||"error")+").";}
                 finally{creditButton.disabled=false;}
             });
@@ -7064,7 +7073,7 @@ async function fantzawyaOpenAdminPanel() {
             const adjustmentType = penalty.adjustmentType === "credit" ? "credit" : "deduction";
             details.append(
                 fantzawyaAdminElement("strong", "", (profile?.username || "Member") + " · " + (adjustmentType === "credit" ? "+" : "−") + formatStudyDuration(penalty.durationSeconds)),
-                fantzawyaAdminElement("small", "", penalty.reason || "No reason provided")
+                fantzawyaAdminElement("small", "", (penalty.reason || "No reason provided") + " · By " + (profileByUid.get(penalty.issuedBy)?.username || (penalty.issuerRole === "owner" ? "Website Owner" : "Admin")))
             );
             const removeButton = fantzawyaAdminElement("button", "fantz-admin-action is-danger", "REMOVE");
             removeButton.type = "button";
@@ -7108,6 +7117,7 @@ async function fantzawyaOpenAdminPanel() {
                         await loadStudyStats(penalty.uid);
                     }
                     row.remove();
+                    await fantzawyaOpenAdminPanelRefresh();
                 } catch (error) {
                     console.error("Could not remove study penalty:", error);
                     removeButton.disabled = false;
