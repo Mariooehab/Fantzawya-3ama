@@ -6521,7 +6521,7 @@ async function fantzawyaOpenAdminPanel() {
             .map(item => ({
                 uid: item.id,
                 username: profileByUid.get(item.id)?.username || "Unknown Member",
-                role: "admin",
+                role: item.data()?.role === "owner_wife" ? "owner_wife" : "admin",
                 grantedBy: item.data()?.grantedBy || ""
             }));
         const ownerProfile = profiles.find(profile => profile.isOwner === true)
@@ -6533,7 +6533,10 @@ async function fantzawyaOpenAdminPanel() {
                 role: "owner"
             });
         }
-        activeAdmins.sort((a, b) => a.role === "owner" ? -1 : b.role === "owner" ? 1 : a.username.localeCompare(b.username));
+        activeAdmins.sort((a, b) => {
+            const order = { owner: 0, owner_wife: 1, admin: 2 };
+            return (order[a.role] ?? 9) - (order[b.role] ?? 9) || a.username.localeCompare(b.username);
+        });
 
         const activeBanCount = bansSnapshot.docs.filter(item => {
             const ban = item.data() || {};
@@ -6562,17 +6565,17 @@ async function fantzawyaOpenAdminPanel() {
             details.append(
                 fantzawyaAdminElement("strong", "", item.username),
                 fantzawyaAdminElement("small", "", "UID: " + item.uid),
-                fantzawyaAdminElement("span", "fantz-admin-badge " + (item.role === "owner" ? "is-owner" : ""), item.role.toUpperCase())
+                fantzawyaAdminElement("span", "fantz-admin-badge " + (item.role === "owner" ? "is-owner" : item.role === "owner_wife" ? "is-owner-wife" : ""), item.role === "owner_wife" ? "OWNER'S WIFE" : item.role.toUpperCase())
             );
             if (item.role === "admin" && item.grantedBy) {
                 const grantActor = profileByUid.get(item.grantedBy);
                 details.append(fantzawyaAdminElement("small", "", "Added by: " + (grantActor?.username || item.grantedBy)));
             }
-            if (item.role === "admin" && isOwnerAccount(auth.currentUser)) {
-                const removeAdminButton = fantzawyaAdminElement("button", "fantz-admin-action is-danger", "REMOVE ADMIN");
+            if (["admin", "owner_wife"].includes(item.role) && isOwnerAccount(auth.currentUser)) {
+                const removeAdminButton = fantzawyaAdminElement("button", "fantz-admin-action is-danger", item.role === "owner_wife" ? "REMOVE OWNER'S WIFE" : "REMOVE ADMIN");
                 removeAdminButton.type = "button";
                 removeAdminButton.addEventListener("click", async () => {
-                    if (!await appConfirm("Remove admin access from " + item.username + "?")) return;
+                    if (!await appConfirm((item.role === "owner_wife" ? "Remove the Owner's Wife position from " : "Remove admin access from ") + item.username + "?")) return;
                     removeAdminButton.disabled = true;
                     try {
                         const roleRef = doc(db, "adminRoles", item.uid);
@@ -6582,11 +6585,12 @@ async function fantzawyaOpenAdminPanel() {
                                 transaction.get(roleRef),
                                 transaction.get(publicRef)
                             ]);
-                            if (!roleSnap.exists() || roleSnap.data()?.active !== true) throw new Error("This member is no longer an active admin.");
-                            if (profileSnap.exists()) transaction.update(publicRef, { isAdmin: false, updatedAt: serverTimestamp() });
+                            if (!roleSnap.exists() || roleSnap.data()?.active !== true) throw new Error("This member no longer has an active role.");
+                            if (item.role === "owner_wife" && roleSnap.data()?.role !== "owner_wife") throw new Error("The Owner's Wife role has changed.");
+                            if (profileSnap.exists()) transaction.update(publicRef, item.role === "owner_wife" ? { isOwnerWife: false, updatedAt: serverTimestamp() } : { isAdmin: false, updatedAt: serverTimestamp() });
                             transaction.set(roleRef, {
                                 uid: item.uid,
-                                role: "admin",
+                                role: item.role === "owner_wife" ? "owner_wife" : "admin",
                                 active: false,
                                 createdAt: roleSnap.data().createdAt || serverTimestamp(),
                                 updatedAt: serverTimestamp(),
@@ -6594,12 +6598,12 @@ async function fantzawyaOpenAdminPanel() {
                             }, { merge: true });
                         });
                         await fantzawyaLogAdminActivity({
-                            action: "admin_revoked",
+                            action: item.role === "owner_wife" ? "owner_wife_revoked" : "admin_revoked",
                             targetUid: item.uid,
                             targetUsername: item.username,
-                            details: "Admin access removed from the team list."
+                            details: item.role === "owner_wife" ? "Owner's Wife role removed by the Website Owner." : "Admin access removed from the team list."
                         });
-                        appAlert("Admin access removed from " + item.username + ".");
+                        appAlert((item.role === "owner_wife" ? "Owner's Wife role removed from " : "Admin access removed from ") + item.username + ".");
                         await fantzawyaOpenAdminPanelRefresh();
                     } catch (error) {
                         console.error("Could not remove admin access:", error);
@@ -7036,7 +7040,9 @@ async function fantzawyaOpenAdminPanel() {
             time_credit_added: "Study time added",
             time_credit_removed: "Added study time removed",
             admin_granted: "Admin access granted",
-            admin_revoked: "Admin access revoked"
+            admin_revoked: "Admin access revoked",
+            owner_wife_granted: "Owner's Wife appointed",
+            owner_wife_revoked: "Owner's Wife role removed"
         };
         const activityItems = activitySnapshot.docs.map(item => ({ id: item.id, ...item.data() }));
         if (!activityItems.length) {
