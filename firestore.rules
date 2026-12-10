@@ -492,8 +492,11 @@ service cloud.firestore {
 
       allow update: if isFantzawyaOwnerOrWife()
         && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['isAdmin', 'updatedAt'])
+          .hasOnly(['isAdmin', 'adminRoleName', 'adminRoleIcon', 'adminRoleColor', 'updatedAt'])
         && request.resource.data.isAdmin is bool
+        && (!('adminRoleName' in request.resource.data) || (request.resource.data.adminRoleName is string && request.resource.data.adminRoleName.size() <= 32))
+        && (!('adminRoleIcon' in request.resource.data) || (request.resource.data.adminRoleIcon is string && request.resource.data.adminRoleIcon.size() <= 16))
+        && (!('adminRoleColor' in request.resource.data) || (request.resource.data.adminRoleColor is string && request.resource.data.adminRoleColor.size() == 7))
         && request.resource.data.updatedAt == request.time;
 
       allow update: if isFantzawyaOwner()
