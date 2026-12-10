@@ -7105,7 +7105,9 @@ scrollbar-color: #6546a5 #0b0a14;
     box-shadow: 0 0 12px color-mix(in srgb, var(--custom-role-color, #8b5cf6) 18%, transparent);
 }
 .custom-admin-profile-badge {
-    color: var(--custom-role-color, #b9a4ff);
+    color: var(--custom-role-color, #b9a4ff) !important;
+    border-color: var(--custom-role-color, #8b5cf6) !important;
+    background: color-mix(in srgb, var(--custom-role-color, #8b5cf6) 15%, transparent) !important;
 }
 .custom-admin-avatar {
     outline: 2px solid var(--custom-role-color, #8b5cf6);
