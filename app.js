@@ -2525,6 +2525,10 @@ async function loadFriends(uid) {
             else if (person.isAdmin === true) appendOwnerTag(label, "🛡️ ADMIN", "admin-tag");
             if (person.isOwner === true) avatar.classList.add("owner-avatar");
             if (person.isOwnerWife === true) avatar.classList.add("owner-wife-avatar");
+            if (person.isAdmin === true && person.adminRoleName) {
+                avatar.classList.add("custom-admin-avatar");
+                avatar.style.setProperty("--custom-role-color", person.adminRoleColor || "#8b5cf6");
+            }
             const handle = document.createElement("small"); handle.textContent = `@${person.username || "member"}`;
             details.append(label, handle); identity.append(avatar, details);
             identity.addEventListener("click", () => openFriendProfile(person, isFavorite));
@@ -2671,6 +2675,9 @@ async function openFriendProfile(person, favorite) {
     else if (person.isAdmin === true) appendOwnerTag(friendName, "🛡️ ADMIN", "owner-tag-large admin-tag");
     avatar.classList.toggle("owner-avatar", person.isOwner === true);
     avatar.classList.toggle("owner-wife-avatar", person.isOwnerWife === true);
+    avatar.classList.toggle("custom-admin-avatar", person.isAdmin === true && !!person.adminRoleName);
+    if (person.adminRoleName) avatar.style.setProperty("--custom-role-color", person.adminRoleColor || "#8b5cf6");
+    else avatar.style.removeProperty("--custom-role-color");
     document.getElementById("friendProfileUsername").textContent = `@${person.username || "member"}`;
     const banStatus = document.getElementById("friendProfileBanStatus");
     const banExpiry = person.banExpiresAt?.toMillis?.() || 0;
@@ -6417,6 +6424,8 @@ function fantzawyaApplyProfileRole(user = auth.currentUser) {
         avatar.classList.toggle("owner-avatar", isOwner);
         avatar.classList.toggle("owner-wife-avatar", isOwnerWife);
         avatar.classList.toggle("custom-admin-avatar", isCustomAdmin);
+        if (isCustomAdmin) avatar.style.setProperty("--custom-role-color", fantzawyaAdminRoleDefinition?.color || fantzawyaAdminRoleData?.customRoleColor || "#8b5cf6");
+        else avatar.style.removeProperty("--custom-role-color");
     });
 }
 
