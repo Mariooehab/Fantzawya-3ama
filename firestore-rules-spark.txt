@@ -474,6 +474,7 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
 
       allow update: if isFantzawyaOwner()
+        && get(/databases/$(database)/documents/users/$(userId)).data.email == 'jroro1681@gmail.com'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isOwnerWife', 'updatedAt'])
         && request.resource.data.isOwnerWife is bool
         && request.resource.data.updatedAt == request.time;
@@ -1544,7 +1545,8 @@ service cloud.firestore {
         && (
           (request.resource.data.role == 'admin' && isFantzawyaOwnerOrWife())
           || (request.resource.data.role == 'owner_wife' && isFantzawyaOwner()
-            && request.resource.data.email == 'jroro1681@gmail.com')
+            && request.resource.data.email == 'jroro1681@gmail.com'
+            && get(/databases/$(database)/documents/users/$(userId)).data.email == 'jroro1681@gmail.com')
         )
         && request.resource.data.active is bool
         && request.resource.data.createdAt is timestamp
