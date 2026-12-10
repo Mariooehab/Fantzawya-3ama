@@ -94,7 +94,7 @@
                 <a class="nav-link" data-page="todo" href="#todo"><span>☑</span> To-do & Notes</a>
                 <a class="nav-link" data-page="backlog" href="#backlog"><span>📚</span> المتراكم</a>
                 <a class="nav-link" data-page="profile" href="#profile"><span>◉</span> My Profile</a>
-                <button class="nav-link admin-nav-link" id="adminPanelButton" type="button" hidden><span>👑</span> Admin Panel</button>
+                <a class="nav-link admin-nav-link" id="adminPanelButton" data-page="admin" href="#admin" hidden><span>👑</span> Admin Control Center</a>
             </nav>
             <div class="sidebar-bottom">
 
@@ -907,6 +907,21 @@
                 </section>
             </section>
             <footer class="dashboard-footer">FANTZAWYA 3AMA <span>•</span> STUDY • COMPETE • CONQUER</footer>
+            <section class="app-page" data-page="admin" id="page-admin">
+                <section class="community-section admin-page-section">
+                    <div class="section-heading">
+                        <div>
+                            <span class="section-kicker">FANTZAWYA CONTROL CENTER</span>
+                            <h3>Admin Control Center</h3>
+                        </div>
+                        <span class="community-caption">MANAGE • REVIEW • PROTECT</span>
+                    </div>
+                    <p class="community-description">Manage members, permissions, study-time adjustments, and review every recorded administrative action.</p>
+                    <div id="fantzawyaAdminContent" class="fantz-admin-content">
+                        <p class="fantz-admin-loading">Open this page to load administration tools.</p>
+                    </div>
+                </section>
+            </section>
         </main>
     </div>
     <nav class="mobile-nav" hidden id="mobileNav" aria-label="Mobile navigation">
@@ -928,7 +943,7 @@
             <a class="mobile-nav-link" data-page="todo" href="#todo"><span>☑</span><small>Tasks</small></a>
             <a class="mobile-nav-link" data-page="backlog" href="#backlog"><span>📚</span><small>المتراكم</small></a>
             <a class="mobile-nav-link" data-page="profile" href="#profile"><span>◉</span><small>Profile</small></a>
-            <button class="mobile-nav-link admin-nav-link" id="mobileAdminPanelButton" type="button" hidden><span>👑</span><small>Admin</small></button>
+            <a class="mobile-nav-link admin-nav-link" id="mobileAdminPanelButton" data-page="admin" href="#admin" hidden><span>👑</span><small>Admin</small></a>
             <button class="mobile-nav-link mobile-logout-link" id="mobileLogoutBtn"
                 type="button"><span>↪</span><small>Logout</small></button>
         </div>
