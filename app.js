@@ -2401,6 +2401,7 @@ async function searchFriend() {
         setProfileImage(avatar, person.avatarUrl, { alt: "", loading: "lazy", priority: "low" });
         const name = document.createElement("strong"); name.textContent = person.username;
         if (person.isOwner === true) appendOwnerTag(name, "👑 OWNER");
+        else if (person.isOwnerWife === true) appendOwnerTag(name, "💗 OWNER'S WIFE", "owner-wife-tag");
         else if (person.isAdmin === true) appendOwnerTag(name, "🛡️ ADMIN", "admin-tag");
         const add = document.createElement("button"); add.type = "button"; add.className = "community-action-btn"; add.textContent = "ADD FRIEND";
         add.addEventListener("click", () => sendFriendRequest(person, add));
@@ -2509,8 +2510,10 @@ async function loadFriends(uid) {
             const details = document.createElement("span"); details.className = "friend-identity-text";
             const label = document.createElement("strong"); label.textContent = person.username || "Friend";
             if (person.isOwner === true) appendOwnerTag(label, "👑 OWNER");
+            else if (person.isOwnerWife === true) appendOwnerTag(label, "💗 OWNER'S WIFE", "owner-wife-tag");
             else if (person.isAdmin === true) appendOwnerTag(label, "🛡️ ADMIN", "admin-tag");
             if (person.isOwner === true) avatar.classList.add("owner-avatar");
+            if (person.isOwnerWife === true) avatar.classList.add("owner-wife-avatar");
             const handle = document.createElement("small"); handle.textContent = `@${person.username || "member"}`;
             details.append(label, handle); identity.append(avatar, details);
             identity.addEventListener("click", () => openFriendProfile(person, isFavorite));
@@ -2652,8 +2655,10 @@ async function openFriendProfile(person, favorite) {
     friendName.textContent = person.username || "Friend";
     friendName.querySelectorAll(".owner-tag").forEach(tag => tag.remove());
     if (person.isOwner === true) appendOwnerTag(friendName, "👑 WEBSITE OWNER & MAKER", "owner-tag-large");
+    else if (person.isOwnerWife === true) appendOwnerTag(friendName, "💗 OWNER'S WIFE", "owner-wife-tag owner-tag-large");
     else if (person.isAdmin === true) appendOwnerTag(friendName, "🛡️ ADMIN", "owner-tag-large admin-tag");
     avatar.classList.toggle("owner-avatar", person.isOwner === true);
+    avatar.classList.toggle("owner-wife-avatar", person.isOwnerWife === true);
     document.getElementById("friendProfileUsername").textContent = `@${person.username || "member"}`;
     const banStatus = document.getElementById("friendProfileBanStatus");
     const banExpiry = person.banExpiresAt?.toMillis?.() || 0;
@@ -5621,6 +5626,9 @@ async function loadWeeklyLeaderboard(currentUid) {
             rank.textContent = String(index + 1).padStart(2, "0");
             const name = document.createElement("strong");
             name.textContent = member.username + (member.uid === currentUid ? " (YOU)" : "");
+            if (member.profile.isOwner === true) appendOwnerTag(name, "👑 OWNER");
+            else if (member.profile.isOwnerWife === true) appendOwnerTag(name, "💗 OWNER'S WIFE", "owner-wife-tag");
+            else if (member.profile.isAdmin === true) appendOwnerTag(name, "🛡️ ADMIN", "admin-tag");
             left.append(rank, name);
             if (member.isBanned) {
                 const bannedTag = document.createElement("span");
@@ -6885,7 +6893,7 @@ async function fantzawyaOpenAdminPanel() {
         );
         content.append(penaltySection);
 
-        if (isOwnerAccount(auth.currentUser)) {
+        if (hasOwnerPrivileges(auth.currentUser)) {
             const creditSection = fantzawyaAdminElement("section", "fantz-admin-section");
             creditSection.append(fantzawyaAdminElement("h3", "", "➕ Add Study Time"), fantzawyaAdminElement("p", "fantz-admin-description", "Owner-only bonus time. It increases effective study totals and leaderboard ranking."));
             const creditUser = document.createElement("select");
@@ -6900,7 +6908,7 @@ async function fantzawyaOpenAdminPanel() {
                 if(!uid){creditStatus.textContent="Choose a member first.";return;}
                 if(!Number.isInteger(h)||!Number.isInteger(m)||h<0||h>8760||m<0||m>59||durationSeconds<1){creditStatus.textContent="Enter a valid time to add.";return;}
                 if(!reason||reason.length>300){creditStatus.textContent="Enter a reason (maximum 300 characters).";return;}
-                if(!isOwnerAccount(auth.currentUser)){creditStatus.textContent="Only the Website Owner can add time.";return;}
+                if(!hasOwnerPrivileges(auth.currentUser)){creditStatus.textContent="Only the Website Owner can add time.";return;}
                 creditButton.disabled=true;creditStatus.textContent="Adding study time...";
                 try{
                     const adjustmentRef=doc(collection(db,"studyPenalties")),profileRef=doc(db,"publicProfiles",uid);
@@ -6926,7 +6934,7 @@ async function fantzawyaOpenAdminPanel() {
             content.append(creditSection);
         }
 
-        if (fantzawyaAdminRole === "owner") {
+        if (["owner", "owner_wife"].includes(fantzawyaAdminRole)) {
             const roleSection = fantzawyaAdminElement("section", "fantz-admin-section");
             roleSection.append(
                 fantzawyaAdminElement("h3", "", "👑 Admin Role Management"),
@@ -7083,9 +7091,9 @@ async function fantzawyaOpenAdminPanel() {
             );
             const removeButton = fantzawyaAdminElement("button", "fantz-admin-action is-danger", "REMOVE");
             removeButton.type = "button";
-            removeButton.hidden = adjustmentType === "credit" && !isOwnerAccount(auth.currentUser);
+            removeButton.hidden = adjustmentType === "credit" && !hasOwnerPrivileges(auth.currentUser);
             removeButton.addEventListener("click", async () => {
-                if (adjustmentType === "credit" && !isOwnerAccount(auth.currentUser)) return;
+                if (adjustmentType === "credit" && !hasOwnerPrivileges(auth.currentUser)) return;
                 if (!await appConfirm("Remove this " + (adjustmentType === "credit" ? "time addition" : "deduction") + "? The member's effective study time will be recalculated.")) return;
                 removeButton.disabled = true;
                 try {
@@ -7101,7 +7109,7 @@ async function fantzawyaOpenAdminPanel() {
                         if (!profileSnapshot.exists()) throw new Error("Member profile not found.");
                         const durationSeconds = Math.max(0, Math.floor(Number(penaltyData.durationSeconds) || 0));
                         const isCredit = penaltyData.adjustmentType === "credit";
-                        if (isCredit && !isOwnerAccount(auth.currentUser)) throw new Error("Only the Owner can remove added study time.");
+                        if (isCredit && !hasOwnerPrivileges(auth.currentUser)) throw new Error("Only the Owner can remove added study time.");
                         const field = isCredit ? "studyTimeCreditSeconds" : "studyTimePenaltySeconds";
                         const current = Math.max(0, Math.floor(Number(profileSnapshot.data()[field]) || 0));
                         transaction.delete(penaltyRef);
