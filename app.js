@@ -7041,6 +7041,7 @@ async function fantzawyaOpenAdminPanel() {
             const wifeUidInput = document.createElement("input");
             wifeUidInput.type = "text";
             wifeUidInput.placeholder = "Firebase Authentication UID";
+            wifeUidInput.value = "Nmk6EnHz1oVPwXC8OIhdFDpQiaR2";
             wifeUidInput.autocomplete = "off";
             const appointWifeButton = fantzawyaAdminElement("button", "fantz-admin-action", "APPOINT OWNER'S WIFE");
             const wifeStatus = fantzawyaAdminElement("p", "fantz-admin-status", "");
