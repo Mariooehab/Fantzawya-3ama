@@ -7480,7 +7480,7 @@ async function fantzawyaOpenAdminPanel() {
             removeButton.type = "button";
             removeButton.hidden = adjustmentType === "credit" && !fantzawyaCanAdmin("add_time");
             removeButton.addEventListener("click", async () => {
-                if (adjustmentType === "credit" && !hasOwnerPrivileges(auth.currentUser)) return;
+                if (adjustmentType === "credit" && !fantzawyaCanAdmin("add_time")) return;
                 if (!await appConfirm("Remove this " + (adjustmentType === "credit" ? "time addition" : "deduction") + "? The member's effective study time will be recalculated.")) return;
                 removeButton.disabled = true;
                 try {
@@ -7496,7 +7496,7 @@ async function fantzawyaOpenAdminPanel() {
                         if (!profileSnapshot.exists()) throw new Error("Member profile not found.");
                         const durationSeconds = Math.max(0, Math.floor(Number(penaltyData.durationSeconds) || 0));
                         const isCredit = penaltyData.adjustmentType === "credit";
-                        if (isCredit && !hasOwnerPrivileges(auth.currentUser)) throw new Error("Only the Owner can remove added study time.");
+                        if (isCredit && !fantzawyaCanAdmin("add_time")) throw new Error("Your rank does not have permission to remove added study time.");
                         const field = isCredit ? "studyTimeCreditSeconds" : "studyTimePenaltySeconds";
                         const current = Math.max(0, Math.floor(Number(profileSnapshot.data()[field]) || 0));
                         transaction.delete(penaltyRef);
