@@ -6341,6 +6341,8 @@ function stopAuthenticatedSubscriptions() {
 ========================================================= */
 
 let fantzawyaAdminRole = "none";
+let fantzawyaAdminRoleData = null;
+let fantzawyaAdminRoleDefinition = null;
 let fantzawyaAdminWatchedUid = null;
 let fantzawyaAdminRoleUnsubscribe = null;
 let fantzawyaAdminPanel = null;
@@ -6350,12 +6352,21 @@ let fantzawyaStudyPenaltyWatchedUid = null;
 let fantzawyaPublicProfileStatsUnsubscribe = null;
 let fantzawyaPublicProfileStatsWatchedUid = null;
 
+function fantzawyaCanAdmin(permission) {
+    if (isOwnerAccount(auth.currentUser) || fantzawyaAdminRole === "owner_wife") return true;
+    if (fantzawyaAdminRole === "admin") return ["manage_bans", "deduct_time", "view_activity_log", "manage_members"].includes(permission);
+    return fantzawyaAdminRole === "custom_admin" && fantzawyaAdminRoleDefinition?.active === true
+        && fantzawyaAdminRoleDefinition.permissions?.[permission] === true;
+}
+
 function fantzawyaApplyProfileRole(user = auth.currentUser) {
     const role = isOwnerAccount(user) ? "owner" : fantzawyaAdminRole;
     const isOwner = role === "owner";
     const isOwnerWife = role === "owner_wife";
-    const isAdmin = role === "admin";
-    const label = isOwner ? "👑 WEBSITE OWNER & MAKER" : isOwnerWife ? "💗 OWNER'S WIFE" : isAdmin ? "🛡️ ADMIN" : "COMMUNITY MEMBER";
+    const isCustomAdmin = role === "custom_admin";
+    const isAdmin = role === "admin" || isCustomAdmin;
+    const customName = fantzawyaAdminRoleDefinition?.name || fantzawyaAdminRoleData?.customRoleName || "ADMIN";
+    const label = isOwner ? "👑 WEBSITE OWNER & MAKER" : isOwnerWife ? "💗 OWNER'S WIFE" : isCustomAdmin ? ((fantzawyaAdminRoleDefinition?.icon || fantzawyaAdminRoleData?.customRoleIcon || "🛡️") + " " + customName.toUpperCase()) : isAdmin ? "🛡️ ADMIN" : "COMMUNITY MEMBER";
 
     ["sidebarUsername", "topbarUsername", "profileUsername"].forEach(id => {
         const element = document.getElementById(id);
@@ -6363,7 +6374,13 @@ function fantzawyaApplyProfileRole(user = auth.currentUser) {
         element.querySelectorAll(".owner-tag").forEach(tag => tag.remove());
         if (isOwner) appendOwnerTag(element);
         else if (isOwnerWife) appendOwnerTag(element, "💗 OWNER'S WIFE", "owner-wife-tag");
-        else if (isAdmin) appendOwnerTag(element, "🛡️ ADMIN", "admin-tag");
+        else if (isCustomAdmin) {
+            const tag = document.createElement("span");
+            tag.className = "owner-tag custom-admin-tag";
+            tag.textContent = (fantzawyaAdminRoleDefinition?.icon || fantzawyaAdminRoleData?.customRoleIcon || "🛡️") + " " + customName.toUpperCase();
+            tag.style.setProperty("--custom-role-color", fantzawyaAdminRoleDefinition?.color || fantzawyaAdminRoleData?.customRoleColor || "#8b5cf6");
+            element.append(tag);
+        } else if (isAdmin) appendOwnerTag(element, "🛡️ ADMIN", "admin-tag");
     });
 
     const profileBadge = document.querySelector(".profile-badge");
@@ -6372,19 +6389,30 @@ function fantzawyaApplyProfileRole(user = auth.currentUser) {
         profileBadge.classList.toggle("owner-profile-badge", isOwner);
         profileBadge.classList.toggle("owner-wife-profile-badge", isOwnerWife);
         profileBadge.classList.toggle("admin-profile-badge", isAdmin);
+        profileBadge.classList.toggle("custom-admin-profile-badge", isCustomAdmin);
+        if (isCustomAdmin) {
+            profileBadge.style.color = fantzawyaAdminRoleDefinition?.color || fantzawyaAdminRoleData?.customRoleColor || "#8b5cf6";
+            profileBadge.style.borderColor = fantzawyaAdminRoleDefinition?.color || fantzawyaAdminRoleData?.customRoleColor || "#8b5cf6";
+        } else {
+            profileBadge.style.removeProperty("color");
+            profileBadge.style.removeProperty("border-color");
+        }
     }
     ["sidebarAvatar", "topbarAvatar", "profileAvatar"].forEach(id => {
         const avatar = document.getElementById(id);
         if (!avatar) return;
         avatar.classList.toggle("owner-avatar", isOwner);
         avatar.classList.toggle("owner-wife-avatar", isOwnerWife);
+        avatar.classList.toggle("custom-admin-avatar", isCustomAdmin);
     });
 }
 
-function fantzawyaSetAdminRole(role) {
-    fantzawyaAdminRole = ["owner", "owner_wife", "admin"].includes(role) ? role : "none";
+function fantzawyaSetAdminRole(role, roleData = null, definition = null) {
+    fantzawyaAdminRole = ["owner", "owner_wife", "admin", "custom_admin"].includes(role) ? role : "none";
+    fantzawyaAdminRoleData = roleData;
+    fantzawyaAdminRoleDefinition = definition;
     fantzawyaApplyProfileRole();
-    const allowed = ["owner", "owner_wife", "admin"].includes(fantzawyaAdminRole);
+    const allowed = ["owner", "owner_wife", "admin", "custom_admin"].includes(fantzawyaAdminRole);
     [document.getElementById("adminPanelButton"), document.getElementById("mobileAdminPanelButton")]
         .filter(Boolean)
         .forEach(button => { button.hidden = !allowed; });
@@ -6423,7 +6451,15 @@ async function fantzawyaRefreshAdminAccess(user) {
         const snapshot = await getDoc(roleRef);
         if (auth.currentUser?.uid !== user.uid) return "none";
         const roleData = snapshot.exists() ? snapshot.data() : null;
-        fantzawyaSetAdminRole(roleData?.active === true && ["admin", "owner_wife"].includes(roleData.role) && (roleData.role !== "owner_wife" || (roleData.email || "").toLowerCase() === OWNER_WIFE_EMAIL) ? roleData.role : "none");
+        let definition = null;
+        if (roleData?.active === true && roleData.role === "custom_admin" && roleData.customRoleId) {
+            const definitionSnap = await getDoc(doc(db, "adminRoleDefinitions", roleData.customRoleId));
+            if (definitionSnap.exists()) definition = { id: definitionSnap.id, ...definitionSnap.data() };
+        }
+        const validRole = roleData?.active === true
+            && (["admin", "owner_wife"].includes(roleData.role) || (roleData.role === "custom_admin" && definition?.active === true))
+            && (roleData.role !== "owner_wife" || (roleData.email || "").toLowerCase() === OWNER_WIFE_EMAIL);
+        fantzawyaSetAdminRole(validRole ? roleData.role : "none", validRole ? roleData : null, validRole ? definition : null);
     } catch (error) {
         console.error("Could not read Fantzawya admin role:", error);
         if (auth.currentUser?.uid === user.uid) fantzawyaSetAdminRole("none");
@@ -6431,9 +6467,20 @@ async function fantzawyaRefreshAdminAccess(user) {
     }
 
     if (!fantzawyaAdminRoleUnsubscribe) {
-        fantzawyaAdminRoleUnsubscribe = onSnapshot(roleRef, snapshot => {
+        fantzawyaAdminRoleUnsubscribe = onSnapshot(roleRef, async snapshot => {
             if (auth.currentUser?.uid !== user.uid) return;
-            fantzawyaSetAdminRole(snapshot.exists() && snapshot.data()?.active === true ? "admin" : "none");
+            const data = snapshot.exists() ? snapshot.data() : null;
+            let definition = null;
+            if (data?.active === true && data.role === "custom_admin" && data.customRoleId) {
+                try {
+                    const definitionSnap = await getDoc(doc(db, "adminRoleDefinitions", data.customRoleId));
+                    if (definitionSnap.exists()) definition = { id: definitionSnap.id, ...definitionSnap.data() };
+                } catch (error) { console.error("Could not load custom admin role:", error); }
+            }
+            const valid = data?.active === true
+                && (["admin", "owner_wife"].includes(data.role) || (data.role === "custom_admin" && definition?.active === true))
+                && (data.role !== "owner_wife" || (data.email || "").toLowerCase() === OWNER_WIFE_EMAIL);
+            fantzawyaSetAdminRole(valid ? data.role : "none", valid ? data : null, valid ? definition : null);
         }, error => {
             console.error("Fantzawya admin role listener failed:", error);
             if (auth.currentUser?.uid === user.uid) fantzawyaSetAdminRole("none");
