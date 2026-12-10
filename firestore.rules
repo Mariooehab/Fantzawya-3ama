@@ -1710,7 +1710,7 @@ service cloud.firestore {
 
       allow update: if false;
       allow delete: if (
-        isFantzawyaAdmin() && resource.data.get('adjustmentType', 'deduction') == 'deduction'
+        hasAdminPermission('deduct_time') && resource.data.get('adjustmentType', 'deduction') == 'deduction'
       ) || (
         isFantzawyaOwnerOrWife() && resource.data.get('adjustmentType', 'deduction') == 'credit'
       );
