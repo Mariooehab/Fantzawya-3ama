@@ -71,7 +71,7 @@ const examDateInput = document.getElementById("examDate");
 function showPage(pageName) {
     const validPages = ["overview", "study", "prayers", "exams", "challenges", "leaderboard", "friends", "league", "todo", "backlog", "profile", "admin"];
     const canOpenPrayerPage = pageName !== "prayers" || currentProfile?.religion === "muslim";
-    const canOpenAdminPage = pageName !== "admin" || ["owner", "owner_wife", "admin"].includes(fantzawyaAdminRole);
+    const canOpenAdminPage = pageName !== "admin" || ["owner", "owner_wife", "admin", "custom_admin"].includes(fantzawyaAdminRole);
     const selected = validPages.includes(pageName) && canOpenPrayerPage && canOpenAdminPage ? pageName : "overview";
     document.querySelectorAll(".app-page").forEach(page => page.classList.toggle("active", page.dataset.page === selected));
     document.querySelectorAll("[data-page]").forEach(link => link.classList.toggle("active", link.dataset.page === selected));
@@ -6543,7 +6543,7 @@ function fantzawyaAdminField(labelText, input) {
 }
 
 async function fantzawyaOpenAdminPanel() {
-    if (!["owner", "owner_wife", "admin"].includes(fantzawyaAdminRole)) {
+    if (!["owner", "owner_wife", "admin", "custom_admin"].includes(fantzawyaAdminRole)) {
         appAlert("You do not have permission to access the Admin Panel.");
         return;
     }
@@ -6577,7 +6577,7 @@ async function fantzawyaOpenAdminPanel() {
             activityLogUnavailable = true;
             console.warn("Admin activity log is unavailable. Publish the latest Firestore Rules to enable it:", activityError);
         }
-        if (!["owner", "owner_wife", "admin"].includes(fantzawyaAdminRole) || !auth.currentUser) {
+        if (!["owner", "owner_wife", "admin", "custom_admin"].includes(fantzawyaAdminRole) || !auth.currentUser) {
             showPage("overview");
             return;
         }
@@ -7076,6 +7076,9 @@ async function fantzawyaOpenAdminPanel() {
                         transaction.set(roleRef, roleData, { merge: true });
                         transaction.update(publicProfileRef, {
                             isAdmin: action === "grant",
+                            adminRoleName: "",
+                            adminRoleIcon: "",
+                            adminRoleColor: "",
                             updatedAt: serverTimestamp()
                         });
                     });
@@ -7141,7 +7144,6 @@ async function fantzawyaOpenAdminPanel() {
                 ["manage_bans", "Manage bans · Ban / Unban"],
                 ["deduct_time", "Deduct study time"],
                 ["view_activity_log", "View admin activity log"],
-                ["manage_members", "Manage member tools"]
             ];
             const permissionInputs = {};
             const permissionGrid = fantzawyaAdminElement("div", "fantz-admin-permission-grid");
