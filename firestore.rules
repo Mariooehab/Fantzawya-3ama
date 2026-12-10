@@ -47,7 +47,30 @@ service cloud.firestore {
       return signedIn()
         && exists(/databases/$(database)/documents/adminRoles/$(request.auth.uid))
         && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.active == true
-        && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.role in ['admin', 'owner_wife'];
+        && (
+          get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.role in ['admin', 'owner_wife']
+          || (
+            get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.role == 'custom_admin'
+            && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.customRoleId is string
+            && exists(/databases/$(database)/documents/adminRoleDefinitions/$(get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.customRoleId))
+          )
+        );
+    }
+
+    function hasAdminPermission(permission) {
+      return isFantzawyaOwnerOrWife()
+        || (
+          isFantzawyaActiveAdmin()
+          && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.role == 'admin'
+          && permission in ['manage_bans', 'deduct_time', 'view_activity_log', 'manage_members']
+        )
+        || (
+          isFantzawyaActiveAdmin()
+          && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.role == 'custom_admin'
+          && get(/databases/$(database)/documents/adminRoleDefinitions/$(get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.customRoleId)).data.active == true
+          && get(/databases/$(database)/documents/adminRoleDefinitions/$(get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.customRoleId)).data.permissions is map
+          && get(/databases/$(database)/documents/adminRoleDefinitions/$(get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.customRoleId)).data.permissions.get(permission, false) == true
+        );
     }
 
     function isFantzawyaAdmin() {
@@ -1528,23 +1551,35 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // ADMIN ROLES: only the authenticated Website Owner can grant or revoke admins.
-    match /adminRoles/{userId} {
+    // CUSTOM ADMIN ROLE DEFINITIONS: only the Website Owner can create or edit roles.
+    match /adminRoleDefinitions/{roleId} {
+      allow read: if signedIn();
+      allow create, update: if isFantzawyaOwner()
+        && request.resource.data.keys().hasOnly(['name', 'icon', 'color', 'active', 'permissions', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['name', 'icon', 'color', 'active', 'permissions', 'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2
+        && request.resource.data.name.size() <= 32
+        && request.resource.data.icon is string
+        && request.resource.data.icon.size() <= 16
+        && request.resource.data.color is string
+        && request.resource.data.color.matches('^#[0-9A-Fa-f]{6}
       allow read: if signedIn()
         && (request.auth.uid == userId || isFantzawyaAdmin());
 
       allow create, update: if userId != request.auth.uid
         && request.resource.data.keys().hasOnly([
           'uid', 'role', 'active', 'createdAt', 'updatedAt',
-          'grantedBy', 'revokedBy', 'email'
+          'grantedBy', 'revokedBy', 'email', 'customRoleId',
+          'customRoleName', 'customRoleIcon', 'customRoleColor'
         ])
         && request.resource.data.keys().hasAll([
           'uid', 'role', 'active', 'createdAt', 'updatedAt'
         ])
         && request.resource.data.uid == userId
-        && request.resource.data.role in ['admin', 'owner_wife']
+        && request.resource.data.role in ['admin', 'owner_wife', 'custom_admin']
         && (
-          (request.resource.data.role == 'admin' && isFantzawyaOwnerOrWife())
+          ((request.resource.data.role == 'admin' || request.resource.data.role == 'custom_admin') && isFantzawyaOwnerOrWife())
           || (request.resource.data.role == 'owner_wife' && isFantzawyaOwner()
             && request.resource.data.email == 'jroro1681@gmail.com'
             && get(/databases/$(database)/documents/users/$(userId)).data.email == 'jroro1681@gmail.com')
@@ -1663,7 +1698,160 @@ service cloud.firestore {
 
       allow update: if false;
       allow delete: if (
-        isFantzawyaAdmin() && resource.data.get('adjustmentType', 'deduction') == 'deduction'
+        hasAdminPermission('deduct_time') && resource.data.get('adjustmentType', 'deduction') == 'deduction'
+      ) || (
+        isFantzawyaOwnerOrWife() && resource.data.get('adjustmentType', 'deduction') == 'credit'
+      );
+    }
+  }
+})
+        && request.resource.data.active is bool
+        && request.resource.data.permissions is map
+        && request.resource.data.permissions.keys().hasOnly([
+          'manage_bans', 'deduct_time', 'view_activity_log', 'manage_members'
+        ])
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isFantzawyaOwner()
+        && !exists(/databases/$(database)/documents/adminRoles/$(roleId));
+    }
+
+    // ADMIN ROLES: only the authenticated Website Owner can grant or revoke admins.
+    match /adminRoles/{userId} {
+      allow read: if signedIn()
+        && (request.auth.uid == userId || isFantzawyaAdmin());
+
+      allow create, update: if userId != request.auth.uid
+        && request.resource.data.keys().hasOnly([
+          'uid', 'role', 'active', 'createdAt', 'updatedAt',
+          'grantedBy', 'revokedBy', 'email', 'customRoleId',
+          'customRoleName', 'customRoleIcon', 'customRoleColor'
+        ])
+        && request.resource.data.keys().hasAll([
+          'uid', 'role', 'active', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.uid == userId
+        && request.resource.data.role in ['admin', 'owner_wife', 'custom_admin']
+        && (
+          ((request.resource.data.role == 'admin' || request.resource.data.role == 'custom_admin') && isFantzawyaOwnerOrWife())
+          || (request.resource.data.role == 'owner_wife' && isFantzawyaOwner()
+            && request.resource.data.email == 'jroro1681@gmail.com'
+            && get(/databases/$(database)/documents/users/$(userId)).data.email == 'jroro1681@gmail.com')
+        )
+        && request.resource.data.active is bool
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt == request.time
+        && (
+          (request.resource.data.active == true
+            && request.resource.data.grantedBy == request.auth.uid)
+          ||
+          (request.resource.data.active == false
+            && request.resource.data.revokedBy == request.auth.uid
+            && (
+              request.resource.data.role == 'admin'
+              || isFantzawyaOwner()
+            ))
+        );
+
+      allow delete: if false;
+    }
+
+    // USER BANS: ban status is enforced by signedIn(); targets can read their own reason.
+    match /userBans/{userId} {
+      allow read: if request.auth != null
+        && (request.auth.uid == userId || isFantzawyaAdmin());
+
+      allow create, update: if isFantzawyaAdmin()
+        && userId != request.auth.uid
+        && exists(/databases/$(database)/documents/users/$(userId))
+        && get(/databases/$(database)/documents/users/$(userId)).data.email.lower() != 'untiban59@gmail.com'
+        && get(/databases/$(database)/documents/users/$(userId)).data.email.lower() != 'jroro1681@gmail.com'
+        && request.resource.data.keys().hasOnly([
+          'uid', 'active', 'permanent', 'expiresAt', 'reason',
+          'issuedBy', 'issuedByRole', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'uid', 'active', 'permanent', 'expiresAt', 'reason',
+          'issuedBy', 'issuedByRole', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.uid == userId
+        && request.resource.data.active is bool
+        && request.resource.data.permanent is bool
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() > 0
+        && request.resource.data.reason.size() <= 500
+        && request.resource.data.issuedBy == request.auth.uid
+        && (
+          (isFantzawyaOwner() && request.resource.data.issuedByRole == 'owner')
+          || (isFantzawyaOwnerWife() && request.resource.data.issuedByRole == 'owner_wife')
+          || (!isFantzawyaOwnerOrWife() && request.resource.data.issuedByRole == 'admin')
+        )
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt == request.time
+        && (
+          (request.resource.data.active == true
+            && (
+              (request.resource.data.permanent == true && request.resource.data.expiresAt == null)
+              || (request.resource.data.permanent == false && request.resource.data.expiresAt is timestamp
+                && request.resource.data.expiresAt > request.time)
+            ))
+          || (request.resource.data.active == false
+            && request.resource.data.permanent == false
+            && request.resource.data.expiresAt == null)
+        );
+
+      allow delete: if false;
+    }
+
+    // STUDY PENALTIES: members can read only their own deductions; admins manage them.
+    match /studyPenalties/{penaltyId} {
+      allow read: if isFantzawyaAdmin()
+        || (signedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if isFantzawyaAdmin()
+        && request.resource.data.keys().hasOnly([
+          'uid', 'durationSeconds', 'adjustmentType', 'reason', 'issuedBy', 'issuerRole', 'createdAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'uid', 'durationSeconds', 'reason', 'issuedBy', 'issuerRole', 'createdAt'
+        ])
+        && (!('adjustmentType' in request.resource.data) || request.resource.data.adjustmentType == 'deduction')
+        && request.resource.data.uid is string
+        && request.resource.data.durationSeconds is int
+        && request.resource.data.durationSeconds > 0
+        && request.resource.data.durationSeconds <= 31536000
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() > 0
+        && request.resource.data.reason.size() <= 300
+        && request.resource.data.issuedBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && (
+          (isFantzawyaOwner() && request.resource.data.issuerRole == 'owner')
+          || (isFantzawyaOwnerWife() && request.resource.data.issuerRole == 'owner_wife')
+          || (!isFantzawyaOwnerOrWife() && request.resource.data.issuerRole == 'admin')
+        );
+
+      allow create: if isFantzawyaOwnerOrWife()
+        && request.resource.data.keys().hasOnly([
+          'uid', 'durationSeconds', 'adjustmentType', 'reason', 'issuedBy', 'issuerRole', 'createdAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'uid', 'durationSeconds', 'adjustmentType', 'reason', 'issuedBy', 'issuerRole', 'createdAt'
+        ])
+        && request.resource.data.adjustmentType == 'credit'
+        && request.resource.data.uid is string
+        && request.resource.data.durationSeconds is int
+        && request.resource.data.durationSeconds > 0
+        && request.resource.data.durationSeconds <= 31536000
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() > 0
+        && request.resource.data.reason.size() <= 300
+        && request.resource.data.issuedBy == request.auth.uid
+        && request.resource.data.issuerRole == 'owner'
+        && request.resource.data.createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if (
+        hasAdminPermission('deduct_time') && resource.data.get('adjustmentType', 'deduction') == 'deduction'
       ) || (
         isFantzawyaOwnerOrWife() && resource.data.get('adjustmentType', 'deduction') == 'credit'
       );
