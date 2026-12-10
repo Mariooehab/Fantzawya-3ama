@@ -6373,6 +6373,12 @@ function fantzawyaApplyProfileRole(user = auth.currentUser) {
         profileBadge.classList.toggle("owner-wife-profile-badge", isOwnerWife);
         profileBadge.classList.toggle("admin-profile-badge", isAdmin);
     }
+    ["sidebarAvatar", "topbarAvatar", "profileAvatar"].forEach(id => {
+        const avatar = document.getElementById(id);
+        if (!avatar) return;
+        avatar.classList.toggle("owner-avatar", isOwner);
+        avatar.classList.toggle("owner-wife-avatar", isOwnerWife);
+    });
 }
 
 function fantzawyaSetAdminRole(role) {
