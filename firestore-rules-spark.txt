@@ -513,7 +513,7 @@ service cloud.firestore {
         && request.resource.data.studyTimePenaltySeconds >= 0
         && request.resource.data.studyTimePenaltyUpdatedAt == request.time;
 
-      allow update: if isFantzawyaOwnerOrWife()
+      allow update: if hasAdminPermission('add_time')
         && request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['studyTimeCreditSeconds', 'studyTimeCreditUpdatedAt'])
         && request.resource.data.studyTimeCreditSeconds is int
@@ -1569,7 +1569,7 @@ service cloud.firestore {
         && request.resource.data.color.size() == 7
         && request.resource.data.active is bool
         && request.resource.data.permissions is map
-        && request.resource.data.permissions.keys().hasOnly(['manage_bans', 'deduct_time', 'view_activity_log'])
+        && request.resource.data.permissions.keys().hasOnly(['manage_bans', 'deduct_time', 'view_activity_log', 'add_time'])
         && request.resource.data.updatedAt == request.time;
       allow delete: if isFantzawyaOwner();
     }
@@ -1689,7 +1689,7 @@ service cloud.firestore {
           || (!isFantzawyaOwnerOrWife() && request.resource.data.issuerRole == 'admin')
         );
 
-      allow create: if isFantzawyaOwnerOrWife()
+      allow create: if hasAdminPermission('add_time')
         && request.resource.data.keys().hasOnly([
           'uid', 'durationSeconds', 'adjustmentType', 'reason', 'issuedBy', 'issuerRole', 'createdAt'
         ])
@@ -1705,14 +1705,18 @@ service cloud.firestore {
         && request.resource.data.reason.size() > 0
         && request.resource.data.reason.size() <= 300
         && request.resource.data.issuedBy == request.auth.uid
-        && request.resource.data.issuerRole == 'owner'
+        && (
+          (isFantzawyaOwner() && request.resource.data.issuerRole == 'owner')
+          || (isFantzawyaOwnerWife() && request.resource.data.issuerRole == 'owner_wife')
+          || (!isFantzawyaOwnerOrWife() && request.resource.data.issuerRole == 'admin')
+        )
         && request.resource.data.createdAt == request.time;
 
       allow update: if false;
       allow delete: if (
         hasAdminPermission('deduct_time') && resource.data.get('adjustmentType', 'deduction') == 'deduction'
       ) || (
-        isFantzawyaOwnerOrWife() && resource.data.get('adjustmentType', 'deduction') == 'credit'
+        hasAdminPermission('add_time') && resource.data.get('adjustmentType', 'deduction') == 'credit'
       );
     }
   }
