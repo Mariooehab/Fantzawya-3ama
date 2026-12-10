@@ -7095,3 +7095,51 @@ scrollbar-color: #6546a5 #0b0a14;
     color: #ff9bd0;
     background: rgba(255, 105, 180, .15);
 }
+
+
+/* Custom admin rank badges and permission editor */
+.owner-tag.custom-admin-tag {
+    border-color: color-mix(in srgb, var(--custom-role-color, #8b5cf6) 60%, transparent);
+    color: var(--custom-role-color, #b9a4ff);
+    background: color-mix(in srgb, var(--custom-role-color, #8b5cf6) 15%, transparent);
+    box-shadow: 0 0 12px color-mix(in srgb, var(--custom-role-color, #8b5cf6) 18%, transparent);
+}
+.custom-admin-profile-badge {
+    color: var(--custom-role-color, #b9a4ff);
+}
+.custom-admin-avatar {
+    outline: 2px solid var(--custom-role-color, #8b5cf6);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--custom-role-color, #8b5cf6) 15%, transparent);
+}
+.fantz-admin-permission-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 8px 14px;
+    margin: 10px 0 16px;
+}
+.fantz-admin-permission-grid .fantz-admin-field {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    padding: 11px 12px;
+    border: 1px solid rgba(255,255,255,.08);
+    border-radius: 10px;
+    background: rgba(0,0,0,.15);
+}
+.fantz-admin-permission-grid input[type="checkbox"] {
+    width: 17px;
+    height: 17px;
+    flex: 0 0 auto;
+    accent-color: #a78bfa;
+}
+.fantz-admin-field input[type="color"] {
+    min-height: 42px;
+    padding: 4px;
+    cursor: pointer;
+}
+.fantz-admin-badge.is-custom-admin {
+    border: 1px solid currentColor;
+    background: rgba(255,255,255,.06);
+}
