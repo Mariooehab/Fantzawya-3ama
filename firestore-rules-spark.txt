@@ -30,10 +30,24 @@ service cloud.firestore {
         && request.auth.token.email.lower() == 'untiban59@gmail.com';
     }
 
+    function isFantzawyaOwnerWife() {
+      return signedIn()
+        && request.auth.token.email.lower() == 'jroro1681@gmail.com'
+        && exists(/databases/$(database)/documents/adminRoles/$(request.auth.uid))
+        && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.active == true
+        && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.role == 'owner_wife'
+        && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.email == 'jroro1681@gmail.com';
+    }
+
+    function isFantzawyaOwnerOrWife() {
+      return isFantzawyaOwner() || isFantzawyaOwnerWife();
+    }
+
     function isFantzawyaActiveAdmin() {
       return signedIn()
         && exists(/databases/$(database)/documents/adminRoles/$(request.auth.uid))
-        && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.active == true;
+        && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.active == true
+        && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.role in ['admin', 'owner_wife'];
     }
 
     function isFantzawyaAdmin() {
@@ -453,10 +467,15 @@ service cloud.firestore {
         )
         && request.resource.data.updatedAt == request.time;
 
-      allow update: if isFantzawyaOwner()
+      allow update: if isFantzawyaOwnerOrWife()
         && request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['isAdmin', 'updatedAt'])
         && request.resource.data.isAdmin is bool
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isFantzawyaOwner()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isOwnerWife', 'updatedAt'])
+        && request.resource.data.isOwnerWife is bool
         && request.resource.data.updatedAt == request.time;
 
       allow update: if isFantzawyaAdmin()
@@ -466,7 +485,7 @@ service cloud.firestore {
         && request.resource.data.studyTimePenaltySeconds >= 0
         && request.resource.data.studyTimePenaltyUpdatedAt == request.time;
 
-      allow update: if isFantzawyaOwner()
+      allow update: if isFantzawyaOwnerOrWife()
         && request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['studyTimeCreditSeconds', 'studyTimeCreditUpdatedAt'])
         && request.resource.data.studyTimeCreditSeconds is int
@@ -1485,12 +1504,14 @@ service cloud.firestore {
         ])
         && request.resource.data.action in [
           'ban', 'unban', 'time_deduction_added', 'time_deduction_removed',
-          'time_credit_added', 'time_credit_removed', 'admin_granted', 'admin_revoked'
+          'time_credit_added', 'time_credit_removed', 'admin_granted', 'admin_revoked',
+          'owner_wife_granted', 'owner_wife_revoked'
         ]
         && request.resource.data.actorUid == request.auth.uid
         && request.resource.data.actorRole is string
         && (
           (isFantzawyaOwner() && request.resource.data.actorRole == 'owner')
+          || (isFantzawyaOwnerWife() && request.resource.data.actorRole == 'owner_wife')
           || (isFantzawyaActiveAdmin() && request.resource.data.actorRole == 'admin')
         )
         && request.resource.data.actorUsername is string
@@ -1510,17 +1531,21 @@ service cloud.firestore {
       allow read: if signedIn()
         && (request.auth.uid == userId || isFantzawyaAdmin());
 
-      allow create, update: if isFantzawyaOwner()
-        && userId != request.auth.uid
+      allow create, update: if userId != request.auth.uid
         && request.resource.data.keys().hasOnly([
           'uid', 'role', 'active', 'createdAt', 'updatedAt',
-          'grantedBy', 'revokedBy'
+          'grantedBy', 'revokedBy', 'email'
         ])
         && request.resource.data.keys().hasAll([
           'uid', 'role', 'active', 'createdAt', 'updatedAt'
         ])
         && request.resource.data.uid == userId
-        && request.resource.data.role == 'admin'
+        && request.resource.data.role in ['admin', 'owner_wife']
+        && (
+          (request.resource.data.role == 'admin' && isFantzawyaOwnerOrWife())
+          || (request.resource.data.role == 'owner_wife' && isFantzawyaOwner()
+            && request.resource.data.email == 'jroro1681@gmail.com')
+        )
         && request.resource.data.active is bool
         && request.resource.data.createdAt is timestamp
         && request.resource.data.updatedAt == request.time
@@ -1529,7 +1554,11 @@ service cloud.firestore {
             && request.resource.data.grantedBy == request.auth.uid)
           ||
           (request.resource.data.active == false
-            && request.resource.data.revokedBy == request.auth.uid)
+            && request.resource.data.revokedBy == request.auth.uid
+            && (
+              request.resource.data.role == 'admin'
+              || isFantzawyaOwner()
+            ))
         );
 
       allow delete: if false;
@@ -1561,7 +1590,8 @@ service cloud.firestore {
         && request.resource.data.issuedBy == request.auth.uid
         && (
           (isFantzawyaOwner() && request.resource.data.issuedByRole == 'owner')
-          || (!isFantzawyaOwner() && request.resource.data.issuedByRole == 'admin')
+          || (isFantzawyaOwnerWife() && request.resource.data.issuedByRole == 'owner_wife')
+          || (!isFantzawyaOwnerOrWife() && request.resource.data.issuedByRole == 'admin')
         )
         && request.resource.data.createdAt is timestamp
         && request.resource.data.updatedAt == request.time
@@ -1604,10 +1634,11 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && (
           (isFantzawyaOwner() && request.resource.data.issuerRole == 'owner')
-          || (!isFantzawyaOwner() && request.resource.data.issuerRole == 'admin')
+          || (isFantzawyaOwnerWife() && request.resource.data.issuerRole == 'owner_wife')
+          || (!isFantzawyaOwnerOrWife() && request.resource.data.issuerRole == 'admin')
         );
 
-      allow create: if isFantzawyaOwner()
+      allow create: if isFantzawyaOwnerOrWife()
         && request.resource.data.keys().hasOnly([
           'uid', 'durationSeconds', 'adjustmentType', 'reason', 'issuedBy', 'issuerRole', 'createdAt'
         ])
@@ -1630,7 +1661,7 @@ service cloud.firestore {
       allow delete: if (
         isFantzawyaAdmin() && resource.data.get('adjustmentType', 'deduction') == 'deduction'
       ) || (
-        isFantzawyaOwner() && resource.data.get('adjustmentType', 'deduction') == 'credit'
+        isFantzawyaOwnerOrWife() && resource.data.get('adjustmentType', 'deduction') == 'credit'
       );
     }
   }
