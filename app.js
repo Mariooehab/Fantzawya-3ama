@@ -7083,7 +7083,9 @@ async function fantzawyaOpenAdminPanel() {
                                 ? { grantedBy: auth.currentUser.uid }
                                 : { revokedBy: auth.currentUser.uid })
                         };
-                        transaction.set(roleRef, roleData, { merge: true });
+                        // Replace the role document instead of merging it.
+                        // Legacy extra fields can violate firestore.rules hasOnly() validation.
+                        transaction.set(roleRef, roleData);
                         transaction.update(publicProfileRef, {
                             isAdmin: action === "grant",
                             adminRoleName: "",
