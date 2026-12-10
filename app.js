@@ -6508,7 +6508,7 @@ async function fantzawyaOpenAdminPanel() {
             activityLogUnavailable = true;
             console.warn("Admin activity log is unavailable. Publish the latest Firestore Rules to enable it:", activityError);
         }
-        if (!["owner", "admin"].includes(fantzawyaAdminRole) || !auth.currentUser) {
+        if (!["owner", "owner_wife", "admin"].includes(fantzawyaAdminRole) || !auth.currentUser) {
             showPage("overview");
             return;
         }
