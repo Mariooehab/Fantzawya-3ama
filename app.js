@@ -6480,13 +6480,20 @@ async function fantzawyaOpenAdminPanel() {
     content.replaceChildren(fantzawyaAdminElement("p", "fantz-admin-loading", "Loading admin tools..."));
 
     try {
-        const [profilesSnapshot, penaltiesSnapshot, adminRolesSnapshot, bansSnapshot, activitySnapshot] = await Promise.all([
+        const [profilesSnapshot, penaltiesSnapshot, adminRolesSnapshot, bansSnapshot] = await Promise.all([
             getDocs(collection(db, "publicProfiles")),
             getDocs(query(collection(db, "studyPenalties"), orderBy("createdAt", "desc"), limit(30))),
             getDocs(query(collection(db, "adminRoles"), where("active", "==", true))),
-            getDocs(collection(db, "userBans")),
-            getDocs(query(collection(db, "adminActivityLogs"), orderBy("createdAt", "desc"), limit(50)))
+            getDocs(collection(db, "userBans"))
         ]);
+        let activitySnapshot = { docs: [], size: 0 };
+        let activityLogUnavailable = false;
+        try {
+            activitySnapshot = await getDocs(query(collection(db, "adminActivityLogs"), orderBy("createdAt", "desc"), limit(50)));
+        } catch (activityError) {
+            activityLogUnavailable = true;
+            console.warn("Admin activity log is unavailable. Publish the latest Firestore Rules to enable it:", activityError);
+        }
         if (!["owner", "admin"].includes(fantzawyaAdminRole) || !auth.currentUser) {
             showPage("overview");
             return;
@@ -7010,7 +7017,13 @@ async function fantzawyaOpenAdminPanel() {
         };
         const activityItems = activitySnapshot.docs.map(item => ({ id: item.id, ...item.data() }));
         if (!activityItems.length) {
-            activityList.append(fantzawyaAdminElement("p", "fantz-admin-empty", "No admin actions have been recorded yet. New actions will appear here."));
+            activityList.append(fantzawyaAdminElement(
+                "p",
+                "fantz-admin-empty",
+                activityLogUnavailable
+                    ? "Publish the latest Firestore Rules from firestore-rules-spark.txt to enable the activity log. Other admin tools can still be used."
+                    : "No admin actions have been recorded yet. New actions will appear here."
+            ));
         }
         activityItems.forEach(item => {
             const row = fantzawyaAdminElement("article", "fantz-admin-activity-row");
