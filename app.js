@@ -138,7 +138,9 @@ function updatePrayerNavigationVisibility() {
 // The owner identity is resolved from the authenticated account, then published
 // in publicProfiles so every member (including newly registered members) can see it.
 const OWNER_EMAIL = "untiban59@gmail.com";
+const OWNER_WIFE_EMAIL = "jroro1681@gmail.com";
 const isOwnerAccount = user => (user?.email || "").trim().toLowerCase() === OWNER_EMAIL;
+const hasOwnerPrivileges = user => isOwnerAccount(user) || (user?.uid === auth.currentUser?.uid && fantzawyaAdminRole === "owner_wife");
 function getLocalStudyTimeZone() {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 }
@@ -6343,14 +6345,16 @@ let fantzawyaPublicProfileStatsWatchedUid = null;
 function fantzawyaApplyProfileRole(user = auth.currentUser) {
     const role = isOwnerAccount(user) ? "owner" : fantzawyaAdminRole;
     const isOwner = role === "owner";
+    const isOwnerWife = role === "owner_wife";
     const isAdmin = role === "admin";
-    const label = isOwner ? "👑 WEBSITE OWNER & MAKER" : isAdmin ? "🛡️ ADMIN" : "COMMUNITY MEMBER";
+    const label = isOwner ? "👑 WEBSITE OWNER & MAKER" : isOwnerWife ? "💗 OWNER'S WIFE" : isAdmin ? "🛡️ ADMIN" : "COMMUNITY MEMBER";
 
     ["sidebarUsername", "topbarUsername", "profileUsername"].forEach(id => {
         const element = document.getElementById(id);
         if (!element) return;
         element.querySelectorAll(".owner-tag").forEach(tag => tag.remove());
         if (isOwner) appendOwnerTag(element);
+        else if (isOwnerWife) appendOwnerTag(element, "💗 OWNER'S WIFE", "owner-wife-tag");
         else if (isAdmin) appendOwnerTag(element, "🛡️ ADMIN", "admin-tag");
     });
 
@@ -6358,14 +6362,15 @@ function fantzawyaApplyProfileRole(user = auth.currentUser) {
     if (profileBadge) {
         profileBadge.textContent = label;
         profileBadge.classList.toggle("owner-profile-badge", isOwner);
+        profileBadge.classList.toggle("owner-wife-profile-badge", isOwnerWife);
         profileBadge.classList.toggle("admin-profile-badge", isAdmin);
     }
 }
 
 function fantzawyaSetAdminRole(role) {
-    fantzawyaAdminRole = ["owner", "admin"].includes(role) ? role : "none";
+    fantzawyaAdminRole = ["owner", "owner_wife", "admin"].includes(role) ? role : "none";
     fantzawyaApplyProfileRole();
-    const allowed = ["owner", "admin"].includes(fantzawyaAdminRole);
+    const allowed = ["owner", "owner_wife", "admin"].includes(fantzawyaAdminRole);
     [document.getElementById("adminPanelButton"), document.getElementById("mobileAdminPanelButton")]
         .filter(Boolean)
         .forEach(button => { button.hidden = !allowed; });
@@ -6403,7 +6408,8 @@ async function fantzawyaRefreshAdminAccess(user) {
     try {
         const snapshot = await getDoc(roleRef);
         if (auth.currentUser?.uid !== user.uid) return "none";
-        fantzawyaSetAdminRole(snapshot.exists() && snapshot.data()?.active === true ? "admin" : "none");
+        const roleData = snapshot.exists() ? snapshot.data() : null;
+        fantzawyaSetAdminRole(roleData?.active === true && ["admin", "owner_wife"].includes(roleData.role) && (roleData.role !== "owner_wife" || (roleData.email || "").toLowerCase() === OWNER_WIFE_EMAIL) ? roleData.role : "none");
     } catch (error) {
         console.error("Could not read Fantzawya admin role:", error);
         if (auth.currentUser?.uid === user.uid) fantzawyaSetAdminRole("none");
