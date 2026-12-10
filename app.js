@@ -6571,7 +6571,7 @@ async function fantzawyaOpenAdminPanel() {
                 const grantActor = profileByUid.get(item.grantedBy);
                 details.append(fantzawyaAdminElement("small", "", "Added by: " + (grantActor?.username || item.grantedBy)));
             }
-            if (["admin", "owner_wife"].includes(item.role) && isOwnerAccount(auth.currentUser)) {
+            if ((item.role === "admin" && hasOwnerPrivileges(auth.currentUser)) || (item.role === "owner_wife" && isOwnerAccount(auth.currentUser))) {
                 const removeAdminButton = fantzawyaAdminElement("button", "fantz-admin-action is-danger", item.role === "owner_wife" ? "REMOVE OWNER'S WIFE" : "REMOVE ADMIN");
                 removeAdminButton.type = "button";
                 removeAdminButton.addEventListener("click", async () => {
