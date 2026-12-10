@@ -7124,7 +7124,8 @@ async function fantzawyaOpenAdminPanel() {
                         isAdmin: action === "grant",
                         adminRoleName: "",
                         adminRoleIcon: "",
-                        adminRoleColor: "",
+                        // Firestore rules require adminRoleColor to be a valid 7-character hex color.
+                        adminRoleColor: "#64748b",
                         updatedAt: serverTimestamp()
                     });
                     await batch.commit();
