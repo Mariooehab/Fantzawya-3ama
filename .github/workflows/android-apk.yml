@@ -77,10 +77,17 @@ jobs:
           if 'signingConfigs {' not in source:
               source = source.replace('    buildTypes {', signing_block + '\n    buildTypes {', 1)
 
-          release_pattern = r'release\s*\{'
-          source, release_count = re.subn(release_pattern, 'release {\n            signingConfig signingConfigs.release', source, count=1)
-          if release_count != 1:
+          # Add signingConfig only inside buildTypes.release (not signingConfigs.release).
+          build_types = re.search(r'\\bbuildTypes\\s*\\{', source)
+          if not build_types:
+              raise SystemExit("Could not locate buildTypes block in app/build.gradle")
+
+          release_match = re.search(r'\\brelease\\s*\\{', source[build_types.end():])
+          if not release_match:
               raise SystemExit("Could not locate release buildType in app/build.gradle")
+
+          insert_at = build_types.end() + release_match.end()
+          source = source[:insert_at] + '\\n            signingConfig signingConfigs.release' + source[insert_at:]
           gradle.write_text(source)
           PY
 
