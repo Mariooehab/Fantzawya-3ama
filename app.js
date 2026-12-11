@@ -6823,6 +6823,34 @@ async function fantzawyaOpenAdminPanel() {
                     details.append(fantzawyaAdminElement("small", "", "⛔ BANNED"));
                 }
                 row.append(details);
+
+                if (
+                    fantzawyaCanAdmin("manage_bans")
+                    && profile.isOwner !== true
+                    && profile.isOwnerWife !== true
+                    && profile.uid !== auth.currentUser?.uid
+                ) {
+                    const memberBanButton = fantzawyaAdminElement(
+                        "button",
+                        "fantz-admin-action is-danger",
+                        profile.isBanned === true ? "MANAGE BAN" : "BAN"
+                    );
+                    memberBanButton.type = "button";
+                    memberBanButton.addEventListener("click", () => {
+                        const banSelect = document.getElementById("fantzawyaBanUser");
+                        const banReason = document.getElementById("fantzawyaBanReason");
+                        const banSectionElement = document.getElementById("fantzawyaBanSection");
+                        if (!banSelect || !banSectionElement) {
+                            appAlert("Ban management is not available right now. Refresh the Admin Control Center and try again.");
+                            return;
+                        }
+                        banSelect.value = profile.uid;
+                        banSectionElement.scrollIntoView({ behavior: "smooth", block: "center" });
+                        if (banReason) banReason.focus({ preventScroll: true });
+                    });
+                    row.append(memberBanButton);
+                }
+
                 membersDirectoryList.append(row);
             });
         };
@@ -6946,6 +6974,7 @@ async function fantzawyaOpenAdminPanel() {
 
         if (fantzawyaCanAdmin("manage_bans")) {
         const banSection = fantzawyaAdminElement("section", "fantz-admin-section");
+        banSection.id = "fantzawyaBanSection";
         banSection.append(
             fantzawyaAdminElement("h3", "", "⛔ Member Ban Management"),
             fantzawyaAdminElement("p", "fantz-admin-description", "Ban a member for a selected period or permanently. Banned members cannot access the website.")
@@ -6974,6 +7003,7 @@ async function fantzawyaOpenAdminPanel() {
             banDurationSelect.append(option);
         });
         const banReasonInput = document.createElement("textarea");
+        banReasonInput.id = "fantzawyaBanReason";
         banReasonInput.maxLength = 500;
         banReasonInput.rows = 3;
         banReasonInput.placeholder = "Explain why this member is being banned...";
