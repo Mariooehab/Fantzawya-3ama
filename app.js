@@ -6840,7 +6840,7 @@ async function fantzawyaOpenAdminPanel() {
         });
         activitySection.append(activityList);
         content.append(activitySection);
-        }
+
         const recentSection = fantzawyaAdminElement("section", "fantz-admin-section is-wide");
         recentSection.append(fantzawyaAdminElement("h3", "", "📋 Recent Study Deductions"));
         const recentList = fantzawyaAdminElement("div", "fantz-admin-list");
