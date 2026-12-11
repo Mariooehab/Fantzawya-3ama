@@ -2576,6 +2576,8 @@ function closeFriendProfileModal() {
     stopFriendStudyStats();
 }
 
+let personProfileHistoryVisible = true;
+
 function renderFriendStudyStats(stats, timeZone) {
     const statsBox = document.getElementById("friendProfileStats");
     const todayElement = document.getElementById("friendProfileToday");
@@ -2604,7 +2606,9 @@ function renderFriendStudyStats(stats, timeZone) {
 
     if (todayElement) todayElement.textContent = formatStudyDuration(stats.todaySeconds);
     if (weekElement) weekElement.textContent = formatStudyDuration(stats.weeklySeconds);
-    renderStudySessionHistory(history, stats.records, timeZone);
+    const historyPanel = document.getElementById("friendProfileHistoryPanel");
+    if (historyPanel) historyPanel.hidden = personProfileHistoryVisible === false;
+    if (personProfileHistoryVisible !== false) renderStudySessionHistory(history, stats.records, timeZone);
 }
 
 async function refreshFriendStudyStats(person, token) {
@@ -2650,7 +2654,7 @@ function ensureFriendProfileModal() {
     let modal = document.getElementById("friendProfileModal");
     if (modal) return modal;
     modal = document.createElement("div"); modal.id = "friendProfileModal"; modal.className = "friend-profile-modal"; modal.hidden = true;
-    modal.innerHTML = `<div class="friend-profile-backdrop" data-close-friend-profile></div><section class="friend-profile-card" role="dialog" aria-modal="true" aria-labelledby="friendProfileName"><button class="friend-profile-close" type="button" data-close-friend-profile aria-label="Close">×</button><div id="friendProfileCover" class="friend-profile-cover"></div><div id="friendProfileAvatar" class="friend-profile-avatar"></div><h3 id="friendProfileName">Friend</h3><p id="friendProfileUsername"></p><p id="friendProfileBanStatus" class="friend-profile-ban-status" hidden></p><div id="friendProfileStats" class="friend-profile-stats"></div><p class="friend-profile-daily">Today: <strong id="friendProfileToday">0s</strong> · Last 7 days: <strong id="friendProfileWeek">0s</strong></p><section class="friend-profile-history"><h4>Study Sessions</h4><div id="friendProfileStudyHistory" class="study-session-history">Loading study history...</div></section><div class="friend-profile-actions"><button id="friendProfileAdd" class="community-action-btn" type="button" hidden>ADD FRIEND</button><button id="friendProfileFavorite" class="community-action-btn" type="button">☆ FAVORITE</button><button id="friendProfileRemove" class="mini-action danger-action" type="button">REMOVE FRIEND</button></div><div class="friend-profile-invite"><label for="friendInviteLeague">Invite to a league</label><select id="friendInviteLeague"><option value="">Loading your leagues...</option></select><button id="friendInviteCopy" class="community-action-btn" type="button">SEND LEAGUE INVITE</button><p id="friendInviteStatus" class="community-note"></p></div></section>`;
+    modal.innerHTML = `<div class="friend-profile-backdrop" data-close-friend-profile></div><section class="friend-profile-card" role="dialog" aria-modal="true" aria-labelledby="friendProfileName"><button class="friend-profile-close" type="button" data-close-friend-profile aria-label="Close">×</button><div id="friendProfileCover" class="friend-profile-cover"></div><div id="friendProfileAvatar" class="friend-profile-avatar"></div><h3 id="friendProfileName">Friend</h3><p id="friendProfileUsername"></p><p id="friendProfileBanStatus" class="friend-profile-ban-status" hidden></p><div id="friendProfileStats" class="friend-profile-stats"></div><p class="friend-profile-daily">Today: <strong id="friendProfileToday">0s</strong> · Last 7 days: <strong id="friendProfileWeek">0s</strong></p><section class="friend-profile-history" id="friendProfileHistoryPanel"><h4>Study Sessions</h4><div id="friendProfileStudyHistory" class="study-session-history">Loading study history...</div></section><div class="friend-profile-actions"><button id="friendProfileAdd" class="community-action-btn" type="button" hidden>ADD FRIEND</button><button id="friendProfileFavorite" class="community-action-btn" type="button">☆ FAVORITE</button><button id="friendProfileRemove" class="mini-action danger-action" type="button">REMOVE FRIEND</button></div><div class="friend-profile-invite"><label for="friendInviteLeague">Invite to a league</label><select id="friendInviteLeague"><option value="">Loading your leagues...</option></select><button id="friendInviteCopy" class="community-action-btn" type="button">SEND LEAGUE INVITE</button><p id="friendInviteStatus" class="community-note"></p></div></section>`;
     document.body.append(modal);
     modal.addEventListener("click", event => { if (event.target.closest("[data-close-friend-profile]")) closeFriendProfileModal(); });
     return modal;
@@ -2681,6 +2685,9 @@ async function openFriendProfile(person, favorite) {
     if (person.adminRoleName) avatar.style.setProperty("--custom-role-color", person.adminRoleColor || "#8b5cf6");
     else avatar.style.removeProperty("--custom-role-color");
     document.getElementById("friendProfileUsername").textContent = `@${person.username || "member"}`;
+    personProfileHistoryVisible = person.showCompletedHistory !== false;
+    const friendHistoryPanel = document.getElementById("friendProfileHistoryPanel");
+    if (friendHistoryPanel) friendHistoryPanel.hidden = !personProfileHistoryVisible;
     const banStatus = document.getElementById("friendProfileBanStatus");
     const banExpiry = person.banExpiresAt?.toMillis?.() || 0;
     const currentlyBanned = person.isBanned === true && (!banExpiry || banExpiry > Date.now());
@@ -5610,6 +5617,8 @@ async function loadWeeklyLeaderboard(currentUid) {
         const profiles = new Map(profilesSnapshot.docs.map(item => [item.id, item.data()]));
         leaderboardVisibilityEnabled = profiles.get(currentUid)?.showMeOnLeaderboard !== false;
         updateLeaderboardVisibilityButton(leaderboardVisibilityEnabled);
+        completedHistoryVisibilityEnabled = profiles.get(currentUid)?.showCompletedHistory !== false;
+        updateCompletedHistoryVisibilityButton(completedHistoryVisibilityEnabled);
         const recordsByUser = new Map();
         records.forEach(record => {
             if (!recordsByUser.has(record.uid)) recordsByUser.set(record.uid, []);
@@ -5688,6 +5697,48 @@ async function loadWeeklyLeaderboard(currentUid) {
 
 
 let leaderboardVisibilityEnabled = true;
+let completedHistoryVisibilityEnabled = true;
+
+function updateCompletedHistoryVisibilityButton(isVisible) {
+    const button = document.getElementById("completedHistoryVisibilityBtn");
+    const status = document.getElementById("completedHistoryVisibilityStatus");
+    if (button) {
+        button.textContent = isVisible ? "HIDE HISTORY" : "SHOW HISTORY";
+        button.classList.toggle("is-hidden", !isVisible);
+        button.setAttribute("aria-pressed", String(isVisible));
+        button.disabled = false;
+    }
+    if (status) status.textContent = isVisible
+        ? "Other members can see your completed study history."
+        : "Your completed study history is hidden from other members. You can still see it here.";
+}
+
+async function toggleCompletedHistoryVisibility() {
+    const user = auth.currentUser;
+    const button = document.getElementById("completedHistoryVisibilityBtn");
+    if (!user || !button || button.disabled) return;
+    const nextVisibility = !completedHistoryVisibilityEnabled;
+    button.disabled = true;
+    button.textContent = "SAVING...";
+    try {
+        await runFirestoreOperation("update completed study history visibility", () => updateDoc(doc(db, "publicProfiles", user.uid), {
+            showCompletedHistory: nextVisibility,
+            updatedAt: serverTimestamp()
+        }));
+        completedHistoryVisibilityEnabled = nextVisibility;
+        updateCompletedHistoryVisibilityButton(nextVisibility);
+        appAlert(nextVisibility ? "Your completed study history is now visible on your profile." : "Your completed study history is now hidden from other members.");
+    } catch (error) {
+        console.error("Could not update completed history visibility:", error);
+        updateCompletedHistoryVisibilityButton(completedHistoryVisibilityEnabled);
+        appAlert(error.code === "permission-denied"
+            ? "Firestore denied changing completed history visibility. Publish the updated Firestore Rules."
+            : error.message || "Could not update completed history visibility.");
+    }
+}
+
+document.getElementById("completedHistoryVisibilityBtn")
+    ?.addEventListener("click", toggleCompletedHistoryVisibility);
 
 function updateLeaderboardVisibilityButton(isVisible) {
     const button = document.getElementById("leaderboardVisibilityBtn");
