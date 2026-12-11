@@ -5608,12 +5608,16 @@ async function loadWeeklyLeaderboard(currentUid) {
             if (data.uid && data.username) sessionNames.set(data.uid, data.username);
         });
         const profiles = new Map(profilesSnapshot.docs.map(item => [item.id, item.data()]));
+        leaderboardVisibilityEnabled = profiles.get(currentUid)?.showMeOnLeaderboard !== false;
+        updateLeaderboardVisibilityButton(leaderboardVisibilityEnabled);
         const recordsByUser = new Map();
         records.forEach(record => {
             if (!recordsByUser.has(record.uid)) recordsByUser.set(record.uid, []);
             recordsByUser.get(record.uid).push(record);
         });
-        const ranked = [...recordsByUser.entries()].map(([uid, userRecords]) => {
+        const ranked = [...recordsByUser.entries()]
+            .filter(([uid]) => profiles.get(uid)?.showMeOnLeaderboard !== false)
+            .map(([uid, userRecords]) => {
             const profile = profiles.get(uid) || {};
             const stats = calculateStudyStatistics(userRecords, profile.studyTimeZone || "UTC");
             const penaltySeconds = Math.max(0, Math.floor(Number(profile.studyTimePenaltySeconds) || 0));
@@ -5633,7 +5637,7 @@ async function loadWeeklyLeaderboard(currentUid) {
         if (!ranked.length) {
             const empty = document.createElement("p");
             empty.className = "community-loading";
-            empty.textContent = "No completed sessions yet. Be the first to get on the all-time board!";
+            empty.textContent = "No members are currently visible on the leaderboard.";
             list.append(empty);
             return;
         }
@@ -5681,6 +5685,57 @@ async function loadWeeklyLeaderboard(currentUid) {
         list.textContent = `Could not load leaderboard (${error.code || "error"}).`;
     }
 }
+
+
+let leaderboardVisibilityEnabled = true;
+
+function updateLeaderboardVisibilityButton(isVisible) {
+    const button = document.getElementById("leaderboardVisibilityBtn");
+    const status = document.getElementById("leaderboardVisibilityStatus");
+    if (button) {
+        button.textContent = isVisible ? "HIDE ME" : "SHOW ME";
+        button.classList.toggle("is-hidden", !isVisible);
+        button.setAttribute("aria-pressed", String(isVisible));
+        button.disabled = false;
+    }
+    if (status) {
+        status.textContent = isVisible
+            ? "Your profile is visible to everyone."
+            : "Your profile is hidden from the leaderboard.";
+    }
+}
+
+async function toggleLeaderboardVisibility() {
+    const user = auth.currentUser;
+    const button = document.getElementById("leaderboardVisibilityBtn");
+    if (!user || !button || button.disabled) return;
+
+    const nextVisibility = !leaderboardVisibilityEnabled;
+    button.disabled = true;
+    button.textContent = "SAVING...";
+
+    try {
+        await runFirestoreOperation(
+            "update own leaderboard visibility",
+            () => updateDoc(doc(db, "publicProfiles", user.uid), {
+                showMeOnLeaderboard: nextVisibility,
+                updatedAt: serverTimestamp()
+            })
+        );
+        leaderboardVisibilityEnabled = nextVisibility;
+        updateLeaderboardVisibilityButton(nextVisibility);
+        await loadWeeklyLeaderboard(user.uid);
+    } catch (error) {
+        console.error("Could not update leaderboard visibility:", error);
+        updateLeaderboardVisibilityButton(leaderboardVisibilityEnabled);
+        appAlert(error.code === "permission-denied"
+            ? "Firestore denied changing leaderboard visibility. Publish the updated Firestore Rules."
+            : error.message || "Could not update leaderboard visibility.");
+    }
+}
+
+document.getElementById("leaderboardVisibilityBtn")
+    ?.addEventListener("click", toggleLeaderboardVisibility);
 
 let studyLeaderboardUnsubscribers = [];
 let studyLeaderboardUid = null;
