@@ -6737,6 +6737,17 @@ async function fantzawyaOpenAdminPanel() {
         let activityLogUnavailable = false;
         try {
             if (fantzawyaCanAdmin("view_activity_log")) {
+                activitySnapshot = await getDocs(query(
+                    collection(db, "adminActivityLogs"),
+                    orderBy("createdAt", "desc"),
+                    limit(50)
+                ));
+            }
+        } catch (activityError) {
+            activityLogUnavailable = true;
+            console.warn("Could not load admin activity log:", activityError);
+        }
+
         const activitySection = fantzawyaAdminElement("section", "fantz-admin-section is-wide");
         activitySection.append(
             fantzawyaAdminElement("h3", "", "Activity Log"),
