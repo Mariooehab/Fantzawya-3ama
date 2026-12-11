@@ -689,6 +689,29 @@ form {
 }
 
 /* Navigation links */
+.nav-notification-badge {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    z-index: 3;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    border: 2px solid var(--surface, #11121a);
+    border-radius: 999px;
+    background: #ff4d67;
+    color: #fff;
+    font-size: 10px;
+    font-weight: 900;
+    line-height: 1;
+    box-shadow: 0 2px 8px rgba(255, 77, 103, .35);
+    pointer-events: none;
+}
+.nav-notification-badge[hidden] { display: none !important; }
+
 .nav-link {
     position: relative;
     display: flex;
@@ -6046,6 +6069,16 @@ form {
         background: var(--surface-3);
         font-size: 20px;
         line-height: 1;
+    }
+
+    .mobile-nav-link .mobile-notification-badge {
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        min-width: 20px;
+        height: 20px;
+        border: 2px solid var(--surface);
+        font-size: 10px;
     }
 
     .mobile-nav-link small {
