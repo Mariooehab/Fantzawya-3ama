@@ -2463,7 +2463,47 @@ async function sendFriendRequest(person, button) {
     }
 }
 
+let friendNavNotificationUnsubscribe = null;
+let friendNavNotificationUid = null;
+
+function updateNavNotificationBadge(kind, count) {
+    const safeCount = Math.max(0, Number(count) || 0);
+    const ids = kind === "friends"
+        ? ["friendsNavBadge", "mobileFriendsNavBadge"]
+        : ["leagueNavBadge", "mobileLeagueNavBadge"];
+    ids.forEach(id => {
+        const badge = document.getElementById(id);
+        if (!badge) return;
+        badge.textContent = safeCount > 99 ? "99+" : String(safeCount);
+        badge.hidden = safeCount === 0;
+        badge.setAttribute("aria-label", safeCount === 1 ? "1 new notification" : `${safeCount} new notifications`);
+    });
+}
+
+function initFriendNavNotifications(uid) {
+    if (friendNavNotificationUid === uid && friendNavNotificationUnsubscribe) return;
+    friendNavNotificationUnsubscribe?.();
+    friendNavNotificationUid = uid;
+    updateNavNotificationBadge("friends", 0);
+    if (!uid) {
+        friendNavNotificationUnsubscribe = null;
+        return;
+    }
+    const incomingRequests = query(
+        collection(db, "friendRequests"),
+        where("recipientUid", "==", uid),
+        where("status", "==", "pending")
+    );
+    friendNavNotificationUnsubscribe = onSnapshot(incomingRequests, snapshot => {
+        if (auth.currentUser?.uid !== uid) return;
+        updateNavNotificationBadge("friends", snapshot.size);
+    }, error => {
+        console.error("Friends navigation notification listener failed:", error);
+    });
+}
+
 async function loadFriends(uid) {
+    initFriendNavNotifications(uid);
     const requestsList = document.getElementById("friendRequestsList");
     const friendsList = document.getElementById("friendsList");
     if (!requestsList || !friendsList || auth.currentUser?.uid !== uid) return;
@@ -5916,6 +5956,7 @@ function initLeagueInvites(uid) {
         if (auth.currentUser?.uid !== uid) return;
         inbox.replaceChildren();
         if (badge) badge.textContent = String(snap.size);
+        updateNavNotificationBadge("league", snap.size);
         if (snap.empty) { inbox.textContent = "Your league inbox is empty."; return; }
         snap.forEach(item => {
             const data = item.data();
@@ -6415,6 +6456,7 @@ function stopAuthenticatedSubscriptions() {
         studyRoomUnsubscribe,
         studyInviteUnsubscribe,
         leagueInviteUnsubscribe,
+        friendNavNotificationUnsubscribe,
         activeStudyRoomUnsubscribe,
         activeStudyRoomRemovalUnsubscribe,
         studyRoomChatUnsubscribe,
@@ -6426,6 +6468,10 @@ function stopAuthenticatedSubscriptions() {
     studyRoomUnsubscribe = null;
     studyInviteUnsubscribe = null;
     leagueInviteUnsubscribe = null;
+    friendNavNotificationUnsubscribe = null;
+    friendNavNotificationUid = null;
+    updateNavNotificationBadge("friends", 0);
+    updateNavNotificationBadge("league", 0);
     activeStudyRoomUnsubscribe = null;
     activeStudyRoomRemovalUnsubscribe = null;
     studyRoomChatUnsubscribe = null;
