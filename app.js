@@ -6809,6 +6809,46 @@ async function fantzawyaOpenAdminPanel() {
                     fantzawyaAdminElement("small", "", admin.profile.email || admin.role.email || admin.uid)
                 );
                 row.append(details, badge);
+                if (isOwnerAccount(auth.currentUser)
+                    && admin.uid !== auth.currentUser?.uid
+                    && admin.role.role !== "owner_wife") {
+                    const revokeButton = fantzawyaAdminElement("button", "fantz-admin-action is-danger", "REVOKE ACCESS");
+                    revokeButton.type = "button";
+                    revokeButton.addEventListener("click", async () => {
+                        if (!await appConfirm("Remove admin access from " + displayName + "?")) return;
+                        revokeButton.disabled = true;
+                        try {
+                            await updateDoc(doc(db, "adminRoles", admin.uid), {
+                                active: false,
+                                revokedBy: auth.currentUser.uid,
+                                updatedAt: serverTimestamp()
+                            });
+                            try {
+                                await updateDoc(doc(db, "publicProfiles", admin.uid), {
+                                    isAdmin: false,
+                                    adminRoleName: "",
+                                    adminRoleIcon: "",
+                                    adminRoleColor: "",
+                                    updatedAt: serverTimestamp()
+                                });
+                            } catch (profileError) {
+                                console.warn("Admin access revoked; profile badge sync could not be updated:", profileError);
+                            }
+                            await fantzawyaLogAdminActivity({
+                                action: "admin_revoked",
+                                targetUid: admin.uid,
+                                targetUsername: displayName,
+                                details: "Admin access revoked"
+                            });
+                            await fantzawyaOpenAdminPanelRefresh();
+                        } catch (error) {
+                            console.error("Could not revoke admin access:", error);
+                            appAlert("Could not revoke admin access (" + (error.code || error.message || "error") + ").");
+                            revokeButton.disabled = false;
+                        }
+                    });
+                    row.append(revokeButton);
+                }
                 adminTeamList.append(row);
             });
         }
