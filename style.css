@@ -7145,3 +7145,78 @@ scrollbar-color: #6546a5 #0b0a14;
     border: 1px solid currentColor;
     background: rgba(255,255,255,.06);
 }
+
+
+/* LEADERBOARD VISIBILITY CONTROL */
+.leaderboard-visibility-control {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    margin: 0 0 14px;
+    padding: 13px 15px;
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    background: linear-gradient(135deg, rgba(139, 92, 246, .09), rgba(15, 15, 29, .72));
+}
+
+.leaderboard-visibility-copy {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.leaderboard-visibility-copy strong {
+    color: #e8e6f3;
+    font-size: 12px;
+}
+
+.leaderboard-visibility-copy span {
+    color: var(--muted);
+    font-size: 10px;
+    line-height: 1.5;
+}
+
+.leaderboard-visibility-btn {
+    min-height: 36px;
+    flex-shrink: 0;
+    padding: 0 15px;
+    border: 1px solid rgba(167, 139, 250, .38);
+    border-radius: 9px;
+    background: rgba(139, 92, 246, .16);
+    color: #c4b5fd;
+    font-size: 10px;
+    font-weight: 900;
+    letter-spacing: .7px;
+    cursor: pointer;
+    transition: background .2s ease, transform .2s ease, opacity .2s ease;
+}
+
+.leaderboard-visibility-btn:hover:not(:disabled) {
+    background: rgba(139, 92, 246, .28);
+    transform: translateY(-1px);
+}
+
+.leaderboard-visibility-btn.is-hidden {
+    border-color: rgba(52, 211, 153, .35);
+    background: rgba(16, 185, 129, .12);
+    color: #6ee7b7;
+}
+
+.leaderboard-visibility-btn:disabled {
+    cursor: wait;
+    opacity: .65;
+}
+
+@media (max-width: 520px) {
+    .leaderboard-visibility-control {
+        align-items: flex-start;
+        padding: 12px;
+    }
+
+    .leaderboard-visibility-btn {
+        min-height: 34px;
+        padding: 0 11px;
+    }
+}
