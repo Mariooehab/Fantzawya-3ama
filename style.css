@@ -7220,3 +7220,39 @@ scrollbar-color: #6546a5 #0b0a14;
         padding: 0 11px;
     }
 }
+
+
+/* SIDEBAR NAVIGATION ICONS */
+.side-nav .nav-link {
+    gap: 13px;
+    padding: 11px 14px;
+    border-radius: 12px;
+    transition: background .2s ease, border-color .2s ease, color .2s ease, transform .2s ease;
+}
+
+.side-nav .nav-link .nav-icon {
+    width: 23px;
+    height: 23px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 23px;
+    font-size: 19px;
+    line-height: 1;
+    opacity: .78;
+    transition: opacity .2s ease, transform .2s ease, color .2s ease;
+}
+
+.side-nav .nav-link:hover {
+    transform: translateX(3px);
+}
+
+.side-nav .nav-link:hover .nav-icon,
+.side-nav .nav-link.active .nav-icon {
+    opacity: 1;
+    transform: scale(1.08);
+}
+
+.side-nav .nav-link.active .nav-icon {
+    color: #b69aff;
+}
