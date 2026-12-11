@@ -467,13 +467,15 @@ service cloud.firestore {
           || request.resource.data.isOwner is bool)
         && request.resource.data.coverUrl is string
         && request.resource.data.coverUrl.size() <= 2000
+        && (!('showMeOnLeaderboard' in request.resource.data)
+          || request.resource.data.showMeOnLeaderboard is bool)
         && request.resource.data.updatedAt == request.time;
 
       // Members may edit normal profile fields, but only the Website Owner can change isAdmin.
       allow update: if owner(userId)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'username', 'usernameLower', 'avatarUrl', 'coverUrl',
-          'studyTimeZone', 'isOwner', 'updatedAt'
+          'studyTimeZone', 'isOwner', 'showMeOnLeaderboard', 'updatedAt'
         ])
         && request.resource.data.keys().hasAll([
           'uid', 'username', 'usernameLower', 'avatarUrl', 'coverUrl', 'updatedAt'
@@ -494,6 +496,8 @@ service cloud.firestore {
           || request.resource.data.isOwner is bool)
         && request.resource.data.coverUrl is string
         && request.resource.data.coverUrl.size() <= 2000
+        && (!('showMeOnLeaderboard' in request.resource.data)
+          || request.resource.data.showMeOnLeaderboard is bool)
         && request.resource.data.updatedAt == request.time;
 
       allow update: if hasAdminPermission('manage_bans')
