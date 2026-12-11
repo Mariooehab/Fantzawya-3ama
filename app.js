@@ -6733,6 +6733,10 @@ async function fantzawyaOpenAdminPanel() {
             fantzawyaCanAdmin("manage_bans") ? getDocs(collection(db, "userBans")) : Promise.resolve({ docs: [], size: 0 }),
             getDocs(collection(db, "adminRoleDefinitions"))
         ]);
+        // Build a UID lookup for member names used by the recent study adjustments list.
+        const profileByUid = new Map(
+            profilesSnapshot.docs.map(profileDoc => [profileDoc.id, profileDoc.data()])
+        );
         let activitySnapshot = { docs: [], size: 0 };
         let activityLogUnavailable = false;
         try {
