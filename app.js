@@ -7582,9 +7582,14 @@ async function fantzawyaOpenAdminPanel() {
             );
             const removeButton = fantzawyaAdminElement("button", "fantz-admin-action is-danger", "REMOVE");
             removeButton.type = "button";
-            removeButton.hidden = adjustmentType === "credit" && !fantzawyaCanAdmin("add_time");
+            removeButton.hidden = adjustmentType === "credit"
+                ? !fantzawyaCanAdmin("add_time")
+                : !fantzawyaCanAdmin("deduct_time");
             removeButton.addEventListener("click", async () => {
-                if (adjustmentType === "credit" && !fantzawyaCanAdmin("add_time")) return;
+                const canRemoveAdjustment = adjustmentType === "credit"
+                    ? fantzawyaCanAdmin("add_time")
+                    : fantzawyaCanAdmin("deduct_time");
+                if (!canRemoveAdjustment) return;
                 if (!await appConfirm("Remove this " + (adjustmentType === "credit" ? "time addition" : "deduction") + "? The member's effective study time will be recalculated.")) return;
                 removeButton.disabled = true;
                 try {
