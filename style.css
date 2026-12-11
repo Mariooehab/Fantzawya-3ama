@@ -5119,6 +5119,63 @@ form {
     letter-spacing: -1px;
 }
 
+/* Compact View All control inside the Total Members summary card */
+.fantz-admin-summary-card:has(.fantz-admin-view-all) {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+}
+
+.fantz-admin-view-all {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 29px;
+    margin-top: 13px;
+    padding: 0 11px;
+    border: 1px solid rgba(200, 255, 61, .38);
+    border-radius: 8px;
+    color: var(--lime);
+    background: rgba(200, 255, 61, .08);
+    font-size: 9px;
+    font-weight: 900;
+    letter-spacing: .8px;
+    line-height: 1;
+    text-transform: uppercase;
+    transition: background .2s ease, border-color .2s ease, transform .2s ease;
+}
+
+.fantz-admin-view-all::after {
+    content: "→";
+    font-size: 12px;
+    transition: transform .2s ease;
+}
+
+.fantz-admin-view-all:hover {
+    border-color: var(--lime);
+    background: rgba(200, 255, 61, .16);
+    transform: translateY(-1px);
+}
+
+.fantz-admin-view-all:hover::after {
+    transform: translateX(2px);
+}
+
+.fantz-admin-view-all:focus-visible {
+    outline: 2px solid var(--lime);
+    outline-offset: 3px;
+}
+
+.fantz-admin-view-all:active {
+    transform: translateY(1px);
+}
+
+.fantz-admin-view-all[aria-expanded="true"]::after {
+    content: "↑";
+}
+
 .fantz-admin-section {
     min-width: 0;
     padding: 22px;
