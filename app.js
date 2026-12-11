@@ -6726,25 +6726,134 @@ async function fantzawyaOpenAdminPanel() {
     content.replaceChildren(fantzawyaAdminElement("p", "fantz-admin-loading", "Loading admin tools..."));
 
     try {
-        // Load only the records this panel actually displays. Reading every public
-        // profile/admin role/ban document here can make the panel appear stuck as the
-        // community grows, and those other snapshots were not used by this panel.
-        const penaltiesSnapshot = fantzawyaCanAdmin("deduct_time")
-            ? await getDocs(query(collection(db, "studyPenalties"), orderBy("createdAt", "desc"), limit(30)))
-            : { docs: [], size: 0 };
+        const [profilesSnapshot, penaltiesSnapshot, adminRolesSnapshot, bansSnapshot, roleDefinitionsSnapshot] = await Promise.all([
+            getDocs(collection(db, "publicProfiles")),
+            fantzawyaCanAdmin("deduct_time") || fantzawyaCanAdmin("add_time")
+                ? getDocs(query(collection(db, "studyPenalties"), orderBy("createdAt", "desc"), limit(30)))
+                : Promise.resolve({ docs: [], size: 0 }),
+            getDocs(query(collection(db, "adminRoles"), where("active", "==", true))),
+            fantzawyaCanAdmin("manage_bans") ? getDocs(collection(db, "userBans")) : Promise.resolve({ docs: [], size: 0 }),
+            getDocs(collection(db, "adminRoleDefinitions"))
+        ]);
+        const profileByUid = new Map(profilesSnapshot.docs.map(item => [item.id, item.data()]));
+        const adminRoleByUid = new Map(adminRolesSnapshot.docs.map(item => [item.id, item.data()]));
+        const banByUid = new Map(bansSnapshot.docs.map(item => [item.id, item.data()]));
+        const activeBans = [...banByUid.values()].filter(ban => ban.active === true
+            && (ban.permanent === true || (ban.expiresAt?.toMillis?.() || 0) > Date.now()));
+        const members = profilesSnapshot.docs.map(item => ({
+            uid: item.id,
+            profile: item.data() || {},
+            role: adminRoleByUid.get(item.id) || null,
+            ban: banByUid.get(item.id) || null
+        })).sort((a, b) => String(a.profile.username || "").localeCompare(String(b.profile.username || "")));
 
-        // Resolve only the profiles referenced by the latest adjustments.
-        const profileUids = [...new Set(
-            penaltiesSnapshot.docs.flatMap(penaltyDoc => {
-                const penalty = penaltyDoc.data();
-                return [penalty.uid, penalty.issuedBy].filter(uid => typeof uid === "string" && uid);
-            })
-        )];
-        const profileEntries = await Promise.all(profileUids.map(async uid => {
-            const profileSnapshot = await getDoc(doc(db, "publicProfiles", uid));
-            return [uid, profileSnapshot.exists() ? profileSnapshot.data() : null];
-        }));
-        const profileByUid = new Map(profileEntries);
+        const summary = fantzawyaAdminElement("section", "fantz-admin-summary");
+        [
+            ["TOTAL MEMBERS", profilesSnapshot.size],
+            ["ACTIVE BANS", activeBans.length],
+            ["ACTIVE ADMINS", adminRolesSnapshot.size],
+            ["CUSTOM RANKS", roleDefinitionsSnapshot.size]
+        ].forEach(([label, value]) => {
+            const card = fantzawyaAdminElement("article", "fantz-admin-summary-card");
+            card.append(fantzawyaAdminElement("small", "", label), fantzawyaAdminElement("strong", "", value));
+            summary.append(card);
+        });
+        content.append(summary);
+
+        const membersSection = fantzawyaAdminElement("section", "fantz-admin-section is-wide");
+        membersSection.append(
+            fantzawyaAdminElement("h3", "", "👥 Members & Access Control"),
+            fantzawyaAdminElement("p", "fantz-admin-description", "All registered members, current admin ranks, and account restrictions.")
+        );
+        const memberSearch = fantzawyaAdminElement("input", "fantz-admin-member-search");
+        memberSearch.type = "search";
+        memberSearch.placeholder = "Search members by username or UID...";
+        memberSearch.setAttribute("aria-label", "Search members");
+        const memberList = fantzawyaAdminElement("div", "fantz-admin-list");
+        const renderMembers = filter => {
+            memberList.replaceChildren();
+            const normalized = String(filter || "").trim().toLowerCase();
+            const visible = members.filter(member =>
+                !normalized || String(member.profile.username || "").toLowerCase().includes(normalized)
+                || member.uid.toLowerCase().includes(normalized)
+            );
+            if (!visible.length) memberList.append(fantzawyaAdminElement("p", "fantz-admin-empty", "No matching members."));
+            visible.forEach(member => {
+                const row = fantzawyaAdminElement("article", "fantz-admin-row");
+                const details = fantzawyaAdminElement("div", "fantz-admin-row-details");
+                const username = member.profile.username || "Unknown member";
+                const roleName = member.role?.active
+                    ? (member.role.role === "custom_admin"
+                        ? (roleDefinitionsSnapshot.docs.find(item => item.id === member.role.customRoleId)?.data()?.name || "Custom Admin")
+                        : member.role.role.replace("_", " "))
+                    : "Community Member";
+                const expires = member.ban?.expiresAt?.toDate?.();
+                const isBanned = member.ban?.active === true
+                    && (member.ban.permanent === true || (expires && expires.getTime() > Date.now()));
+                details.append(
+                    fantzawyaAdminElement("strong", "", username),
+                    fantzawyaAdminElement("small", "", member.uid + " · " + roleName + (isBanned ? " · BANNED" : ""))
+                );
+                row.append(details);
+                if (fantzawyaCanAdmin("manage_bans") && member.uid !== auth.currentUser?.uid
+                    && (member.profile.email || "").toLowerCase() !== OWNER_EMAIL
+                    && (member.profile.email || "").toLowerCase() !== OWNER_WIFE_EMAIL) {
+                    const action = fantzawyaAdminElement("button", "fantz-admin-action " + (isBanned ? "is-credit" : "is-danger"), isBanned ? "UNBAN" : "BAN");
+                    action.type = "button";
+                    action.addEventListener("click", async () => {
+                        action.disabled = true;
+                        try {
+                            const banRef = doc(db, "userBans", member.uid);
+                            if (isBanned) {
+                                await updateDoc(banRef, {
+                                    active: false, permanent: false, expiresAt: null,
+                                    issuedBy: auth.currentUser.uid,
+                                    issuedByRole: isOwnerAccount(auth.currentUser) ? "owner" : fantzawyaAdminRole,
+                                    updatedAt: serverTimestamp()
+                                });
+                                await fantzawyaLogAdminActivity({ action: "unban", targetUid: member.uid, targetUsername: username, details: "Member unbanned" });
+                                appAlert("Member unbanned.");
+                            } else {
+                                const reason = prompt("Enter the ban reason:");
+                                if (!reason || !reason.trim()) { action.disabled = false; return; }
+                                const durationInput = prompt("Ban duration in hours. Enter 0 for a permanent ban:", "24");
+                                if (durationInput === null) { action.disabled = false; return; }
+                                const hours = Number(durationInput);
+                                if (!Number.isFinite(hours) || hours < 0 || (hours > 0 && hours > 8760)) {
+                                    appAlert("Enter a valid duration from 0 to 8760 hours.");
+                                    action.disabled = false;
+                                    return;
+                                }
+                                const permanent = hours === 0;
+                                const existing = member.ban;
+                                await setDoc(banRef, {
+                                    uid: member.uid, active: true, permanent,
+                                    expiresAt: permanent ? null : Timestamp.fromDate(new Date(Date.now() + hours * 3600000)),
+                                    reason: reason.trim().slice(0, 500),
+                                    issuedBy: auth.currentUser.uid,
+                                    issuedByRole: isOwnerAccount(auth.currentUser) ? "owner" : fantzawyaAdminRole,
+                                    createdAt: existing?.createdAt || Timestamp.now(),
+                                    updatedAt: serverTimestamp()
+                                });
+                                await fantzawyaLogAdminActivity({ action: "ban", targetUid: member.uid, targetUsername: username, details: permanent ? "Permanent ban" : "Ban for " + hours + " hours" });
+                                appAlert("Member banned.");
+                            }
+                            await fantzawyaOpenAdminPanelRefresh();
+                        } catch (error) {
+                            console.error("Could not update member ban:", error);
+                            appAlert("Could not update ban (" + (error.code || error.message || "error") + ").");
+                            action.disabled = false;
+                        }
+                    });
+                    row.append(action);
+                }
+                memberList.append(row);
+            });
+        };
+        memberSearch.addEventListener("input", () => renderMembers(memberSearch.value));
+        renderMembers("");
+        membersSection.append(memberSearch, memberList);
+        content.append(membersSection);
         let activitySnapshot = { docs: [], size: 0 };
         let activityLogUnavailable = false;
         try {
