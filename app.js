@@ -6726,17 +6726,25 @@ async function fantzawyaOpenAdminPanel() {
     content.replaceChildren(fantzawyaAdminElement("p", "fantz-admin-loading", "Loading admin tools..."));
 
     try {
-        const [profilesSnapshot, penaltiesSnapshot, adminRolesSnapshot, bansSnapshot, roleDefinitionsSnapshot] = await Promise.all([
-            getDocs(collection(db, "publicProfiles")),
-            fantzawyaCanAdmin("deduct_time") ? getDocs(query(collection(db, "studyPenalties"), orderBy("createdAt", "desc"), limit(30))) : Promise.resolve({ docs: [], size: 0 }),
-            getDocs(query(collection(db, "adminRoles"), where("active", "==", true))),
-            fantzawyaCanAdmin("manage_bans") ? getDocs(collection(db, "userBans")) : Promise.resolve({ docs: [], size: 0 }),
-            getDocs(collection(db, "adminRoleDefinitions"))
-        ]);
-        // Build a UID lookup for member names used by the recent study adjustments list.
-        const profileByUid = new Map(
-            profilesSnapshot.docs.map(profileDoc => [profileDoc.id, profileDoc.data()])
-        );
+        // Load only the records this panel actually displays. Reading every public
+        // profile/admin role/ban document here can make the panel appear stuck as the
+        // community grows, and those other snapshots were not used by this panel.
+        const penaltiesSnapshot = fantzawyaCanAdmin("deduct_time")
+            ? await getDocs(query(collection(db, "studyPenalties"), orderBy("createdAt", "desc"), limit(30)))
+            : { docs: [], size: 0 };
+
+        // Resolve only the profiles referenced by the latest adjustments.
+        const profileUids = [...new Set(
+            penaltiesSnapshot.docs.flatMap(penaltyDoc => {
+                const penalty = penaltyDoc.data();
+                return [penalty.uid, penalty.issuedBy].filter(uid => typeof uid === "string" && uid);
+            })
+        )];
+        const profileEntries = await Promise.all(profileUids.map(async uid => {
+            const profileSnapshot = await getDoc(doc(db, "publicProfiles", uid));
+            return [uid, profileSnapshot.exists() ? profileSnapshot.data() : null];
+        }));
+        const profileByUid = new Map(profileEntries);
         let activitySnapshot = { docs: [], size: 0 };
         let activityLogUnavailable = false;
         try {
