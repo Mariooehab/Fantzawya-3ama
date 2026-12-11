@@ -7256,3 +7256,12 @@ scrollbar-color: #6546a5 #0b0a14;
 .side-nav .nav-link.active .nav-icon {
     color: #b69aff;
 }
+
+
+/* Completed study history privacy control on the profile page */
+.profile-history-visibility-control {
+    margin: 18px 0 10px;
+}
+.profile-history-visibility-control .leaderboard-visibility-copy span {
+    line-height: 1.5;
+}
