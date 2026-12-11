@@ -43,6 +43,22 @@ service cloud.firestore {
       return isFantzawyaOwner() || isFantzawyaOwnerWife();
     }
 
+    // Dedicated gate for managing admin assignments.
+    function canManageAdminRoles() {
+      return request.auth != null
+        && (
+          request.auth.token.email.lower() == 'untiban59@gmail.com'
+          || (
+            request.auth.token.email.lower() == 'jroro1681@gmail.com'
+            && exists(/databases/$(database)/documents/adminRoles/$(request.auth.uid))
+            && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.active == true
+            && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.role == 'owner_wife'
+            && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.email == 'jroro1681@gmail.com'
+          )
+        );
+    }
+
+
     function isFantzawyaActiveAdmin() {
       return signedIn()
         && exists(/databases/$(database)/documents/adminRoles/$(request.auth.uid))
@@ -425,6 +441,7 @@ service cloud.firestore {
           'coverUrl',
           'studyTimeZone',
           'isOwner',
+          'showCompletedHistory',
           'updatedAt'
         ])
         && request.resource.data.keys().hasAll([
@@ -451,13 +468,17 @@ service cloud.firestore {
           || request.resource.data.isOwner is bool)
         && request.resource.data.coverUrl is string
         && request.resource.data.coverUrl.size() <= 2000
+        && (!('showMeOnLeaderboard' in request.resource.data)
+          || request.resource.data.showMeOnLeaderboard is bool)
+        && (!('showCompletedHistory' in request.resource.data)
+          || request.resource.data.showCompletedHistory is bool)
         && request.resource.data.updatedAt == request.time;
 
       // Members may edit normal profile fields, but only the Website Owner can change isAdmin.
       allow update: if owner(userId)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'username', 'usernameLower', 'avatarUrl', 'coverUrl',
-          'studyTimeZone', 'isOwner', 'updatedAt'
+          'studyTimeZone', 'isOwner', 'showMeOnLeaderboard', 'showCompletedHistory', 'updatedAt'
         ])
         && request.resource.data.keys().hasAll([
           'uid', 'username', 'usernameLower', 'avatarUrl', 'coverUrl', 'updatedAt'
@@ -478,6 +499,10 @@ service cloud.firestore {
           || request.resource.data.isOwner is bool)
         && request.resource.data.coverUrl is string
         && request.resource.data.coverUrl.size() <= 2000
+        && (!('showMeOnLeaderboard' in request.resource.data)
+          || request.resource.data.showMeOnLeaderboard is bool)
+        && (!('showCompletedHistory' in request.resource.data)
+          || request.resource.data.showCompletedHistory is bool)
         && request.resource.data.updatedAt == request.time;
 
       allow update: if hasAdminPermission('manage_bans')
@@ -490,7 +515,7 @@ service cloud.firestore {
         )
         && request.resource.data.updatedAt == request.time;
 
-      allow update: if isFantzawyaOwnerOrWife()
+      allow update: if canManageAdminRoles()
         && request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['isAdmin', 'adminRoleName', 'adminRoleIcon', 'adminRoleColor', 'updatedAt'])
         && request.resource.data.isAdmin is bool
@@ -1596,7 +1621,7 @@ service cloud.firestore {
         && request.resource.data.uid == userId
         && request.resource.data.role in ['admin', 'owner_wife', 'custom_admin']
         && (
-          (request.resource.data.role == 'admin' && isFantzawyaOwnerOrWife())
+          (request.resource.data.role == 'admin' && canManageAdminRoles())
           || (request.resource.data.role == 'custom_admin' && isFantzawyaOwner())
           || (request.resource.data.role == 'owner_wife' && isFantzawyaOwner()
             && request.resource.data.email == 'jroro1681@gmail.com'
