@@ -6734,6 +6734,52 @@ async function fantzawyaOpenAdminPanel() {
             return ban.active === true && (ban.permanent === true || (ban.expiresAt?.toMillis?.() || 0) > Date.now());
         }).length;
         const summary = fantzawyaAdminElement("div", "fantz-admin-summary");
+        let membersDirectory = null;
+        let membersDirectorySearch = null;
+        let membersDirectoryList = null;
+        const renderAllMembers = (searchTerm = "") => {
+            if (!membersDirectoryList) return;
+            const normalizedSearch = String(searchTerm || "").trim().toLowerCase();
+            const filteredMembers = profiles
+                .filter(profile => {
+                    const username = String(profile.username || "").toLowerCase();
+                    const uid = String(profile.uid || "").toLowerCase();
+                    return !normalizedSearch || username.includes(normalizedSearch) || uid.includes(normalizedSearch);
+                })
+                .sort((a, b) => String(a.username || "").localeCompare(String(b.username || "")));
+            membersDirectoryList.replaceChildren();
+            if (!filteredMembers.length) {
+                membersDirectoryList.append(fantzawyaAdminElement("p", "fantz-admin-empty", "No members match your search."));
+                return;
+            }
+            filteredMembers.forEach(profile => {
+                const row = fantzawyaAdminElement("div", "fantz-admin-row");
+                const details = fantzawyaAdminElement("div", "fantz-admin-row-details");
+                details.append(
+                    fantzawyaAdminElement("strong", "", profile.username || "Unnamed Member"),
+                    fantzawyaAdminElement("small", "", "UID: " + profile.uid)
+                );
+                if (profile.isOwner === true) {
+                    details.append(fantzawyaAdminElement("span", "fantz-admin-badge is-owner", "👑 WEBSITE OWNER"));
+                } else if (profile.isOwnerWife === true) {
+                    details.append(fantzawyaAdminElement("span", "fantz-admin-badge is-owner-wife", "OWNER'S WIFE"));
+                } else if (profile.isAdmin === true) {
+                    const roleLabel = profile.adminRoleName
+                        ? (profile.adminRoleIcon || "🛡️") + " " + profile.adminRoleName
+                        : "ADMIN";
+                    const badge = fantzawyaAdminElement("span", "fantz-admin-badge is-custom-admin", roleLabel);
+                    if (profile.adminRoleColor) badge.style.color = profile.adminRoleColor;
+                    details.append(badge);
+                } else {
+                    details.append(fantzawyaAdminElement("span", "fantz-admin-badge", "MEMBER"));
+                }
+                if (profile.isBanned === true) {
+                    details.append(fantzawyaAdminElement("small", "", "⛔ BANNED"));
+                }
+                row.append(details);
+                membersDirectoryList.append(row);
+            });
+        };
         [
             ["MEMBERS", profiles.length],
             ["ADMIN TEAM", activeAdmins.length],
@@ -6742,9 +6788,47 @@ async function fantzawyaOpenAdminPanel() {
         ].forEach(([label, value]) => {
             const card = fantzawyaAdminElement("article", "fantz-admin-summary-card");
             card.append(fantzawyaAdminElement("small", "", label), fantzawyaAdminElement("strong", "", value));
+            if (label === "MEMBERS") {
+                card.tabIndex = 0;
+                card.setAttribute("role", "button");
+                card.setAttribute("aria-label", "Show all registered members");
+                card.setAttribute("aria-expanded", "false");
+                card.style.cursor = "pointer";
+                card.addEventListener("click", () => {
+                    const isOpening = membersDirectory.hidden;
+                    membersDirectory.hidden = !isOpening;
+                    card.setAttribute("aria-expanded", String(isOpening));
+                    if (isOpening) {
+                        membersDirectorySearch?.focus();
+                        renderAllMembers(membersDirectorySearch?.value || "");
+                    }
+                });
+                card.addEventListener("keydown", event => {
+                    if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        card.click();
+                    }
+                });
+            }
             summary.append(card);
         });
         content.append(summary);
+
+        membersDirectory = fantzawyaAdminElement("section", "fantz-admin-section is-wide");
+        membersDirectory.hidden = true;
+        membersDirectory.append(
+            fantzawyaAdminElement("h3", "", "👥 All Registered Members"),
+            fantzawyaAdminElement("p", "fantz-admin-description", "Every account with a public member profile on Fantzawya 3ama.")
+        );
+        membersDirectorySearch = document.createElement("input");
+        membersDirectorySearch.type = "search";
+        membersDirectorySearch.placeholder = "Search by username or UID...";
+        membersDirectorySearch.setAttribute("aria-label", "Search registered members");
+        membersDirectorySearch.addEventListener("input", () => renderAllMembers(membersDirectorySearch.value));
+        membersDirectoryList = fantzawyaAdminElement("div", "fantz-admin-list");
+        membersDirectory.append(membersDirectorySearch, membersDirectoryList);
+        renderAllMembers();
+        content.append(membersDirectory);
 
         const adminsSection = fantzawyaAdminElement("section", "fantz-admin-section is-wide");
         adminsSection.append(fantzawyaAdminElement("h3", "", "👑 Current Admins"));
