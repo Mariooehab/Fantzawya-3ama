@@ -6760,6 +6760,54 @@ async function fantzawyaOpenAdminPanel() {
         });
         content.append(summary);
 
+        // Dedicated admin team directory (separate from the full members list).
+        const adminTeamSection = fantzawyaAdminElement("section", "fantz-admin-section is-wide");
+        adminTeamSection.append(
+            fantzawyaAdminElement("h3", "", "🛡️ Admin Team"),
+            fantzawyaAdminElement("p", "fantz-admin-description", "People who currently have active administrative access to Fantzawya 3ama.")
+        );
+        const adminTeamList = fantzawyaAdminElement("div", "fantz-admin-list");
+        const activeAdminMembers = adminRolesSnapshot.docs.map(roleDoc => {
+            const role = roleDoc.data() || {};
+            const profile = profileByUid.get(roleDoc.id) || {};
+            const definition = roleDefinitionsSnapshot.docs.find(item => item.id === role.customRoleId)?.data() || {};
+            const roleTitle = role.role === "custom_admin"
+                ? (role.customRoleName || definition.name || "Custom Admin")
+                : role.role === "owner_wife" ? "Owner's Wife" : "Administrator";
+            return { uid: roleDoc.id, role, profile, roleTitle, definition };
+        }).sort((a, b) => a.roleTitle.localeCompare(b.roleTitle) ||
+            String(a.profile.username || a.role.email || "").localeCompare(String(b.profile.username || b.role.email || "")));
+
+        if (!activeAdminMembers.length) {
+            adminTeamList.append(fantzawyaAdminElement("p", "fantz-admin-empty", "No active admin accounts were found."));
+        } else {
+            activeAdminMembers.forEach(admin => {
+                const row = fantzawyaAdminElement("article", "fantz-admin-row");
+                const details = fantzawyaAdminElement("div", "fantz-admin-row-details");
+                const displayName = admin.profile.username || admin.role.email || "Admin";
+                const badge = fantzawyaAdminElement("span", "fantz-admin-badge" +
+                    (admin.role.role === "custom_admin" ? " is-custom-admin" :
+                        admin.role.role === "owner_wife" ? " is-owner-wife" : ""), admin.role.role === "custom_admin"
+                            ? ((admin.definition.icon || admin.role.customRoleIcon || "★") + " " + admin.roleTitle)
+                            : admin.roleTitle.toUpperCase());
+                if (admin.role.role === "custom_admin") {
+                    const color = admin.definition.color || admin.role.customRoleColor;
+                    if (color && /^#[0-9a-f]{6}$/i.test(color)) {
+                        badge.style.color = color;
+                        badge.style.borderColor = color;
+                    }
+                }
+                details.append(
+                    fantzawyaAdminElement("strong", "", displayName),
+                    fantzawyaAdminElement("small", "", admin.profile.email || admin.role.email || admin.uid)
+                );
+                row.append(details, badge);
+                adminTeamList.append(row);
+            });
+        }
+        adminTeamSection.append(adminTeamList);
+        content.append(adminTeamSection);
+
         const membersSection = fantzawyaAdminElement("section", "fantz-admin-section is-wide");
         membersSection.append(
             fantzawyaAdminElement("h3", "", "👥 Members & Access Control"),
