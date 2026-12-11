@@ -534,14 +534,22 @@
                     </div>
                     <p class="community-description">Ranked by all completed study time saved since each member joined.
                     </p>
+                    <div class="leaderboard-visibility-control">
+                        <div class="leaderboard-visibility-copy">
+                            <strong>Leaderboard visibility</strong>
+                            <span id="leaderboardVisibilityStatus" aria-live="polite">Checking your visibility...</span>
+                        </div>
+                        <button class="leaderboard-visibility-btn" id="leaderboardVisibilityBtn"
+                            type="button" aria-pressed="true">HIDE ME</button>
+                    </div>
                     <div class="leaderboard-panel">
                         <div class="leaderboard-head"><span>RANK / MEMBER</span><span>STUDY TIME</span></div>
                         <div id="leaderboardList">
                             <div class="community-loading">Loading leaderboard...</div>
                         </div>
                     </div>
-                    <p class="community-note">Only completed sessions count. Your username is visible to signed-in
-                        community members.</p>
+                    <p class="community-note">Only completed sessions count. Members can choose whether their
+                        profile appears on the public leaderboard.</p>
                 </section>
             </section>
             <section class="app-page" data-page="friends" id="page-friends">
