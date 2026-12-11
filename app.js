@@ -6748,6 +6748,7 @@ async function fantzawyaOpenAdminPanel() {
         })).sort((a, b) => String(a.profile.username || "").localeCompare(String(b.profile.username || "")));
 
         const summary = fantzawyaAdminElement("section", "fantz-admin-summary");
+        let viewAllMembersButton = null;
         [
             ["TOTAL MEMBERS", profilesSnapshot.size],
             ["ACTIVE BANS", activeBans.length],
@@ -6756,6 +6757,12 @@ async function fantzawyaOpenAdminPanel() {
         ].forEach(([label, value]) => {
             const card = fantzawyaAdminElement("article", "fantz-admin-summary-card");
             card.append(fantzawyaAdminElement("small", "", label), fantzawyaAdminElement("strong", "", value));
+            if (label === "TOTAL MEMBERS") {
+                viewAllMembersButton = fantzawyaAdminElement("button", "fantz-admin-view-all", "View All");
+                viewAllMembersButton.type = "button";
+                viewAllMembersButton.setAttribute("aria-expanded", "false");
+                card.append(viewAllMembersButton);
+            }
             summary.append(card);
         });
         content.append(summary);
@@ -6901,7 +6908,17 @@ async function fantzawyaOpenAdminPanel() {
         memberSearch.addEventListener("input", () => renderMembers(memberSearch.value));
         renderMembers("");
         membersSection.append(memberSearch, memberList);
+        membersSection.hidden = true;
         content.append(membersSection);
+        if (viewAllMembersButton) {
+            viewAllMembersButton.addEventListener("click", () => {
+                const isOpening = membersSection.hidden;
+                membersSection.hidden = !isOpening;
+                viewAllMembersButton.textContent = isOpening ? "Hide" : "View All";
+                viewAllMembersButton.setAttribute("aria-expanded", String(isOpening));
+                if (isOpening) membersSection.scrollIntoView({ behavior: "smooth", block: "start" });
+            });
+        }
         let activitySnapshot = { docs: [], size: 0 };
         let activityLogUnavailable = false;
         try {
