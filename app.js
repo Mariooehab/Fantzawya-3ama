@@ -6828,7 +6828,7 @@ async function fantzawyaOpenAdminPanel() {
                                     isAdmin: false,
                                     adminRoleName: "",
                                     adminRoleIcon: "",
-                                    adminRoleColor: "",
+                                    adminRoleColor: "#8b5cf6",
                                     updatedAt: serverTimestamp()
                                 });
                             } catch (profileError) {
@@ -6985,7 +6985,8 @@ async function fantzawyaOpenAdminPanel() {
                     row.append(action);
                 }
                 memberList.append(row);
-            });        };
+            });
+        };
         memberSearch.addEventListener("input", () => renderMembers(memberSearch.value));
         renderMembers("");
         membersSection.append(memberSearch, memberList);
@@ -7318,9 +7319,10 @@ async function fantzawyaOpenAdminPanel() {
                 }
             });
 
+            const roleFormActions = fantzawyaAdminElement("div", "fantz-admin-button-row");
+            roleFormActions.append(roleSaveButton, roleCancelButton);
             roleForm.append(roleFormGrid, fantzawyaAdminElement("h4", "", "Rank permissions"), permissionGrid,
-                fantzawyaAdminElement("div", "fantz-admin-button-row", ""), roleSaveButton, roleCancelButton, roleFormStatus);
-            roleForm.append(roleList);
+                roleFormActions, roleFormStatus, roleList);
             roleManagementSection.append(roleForm);
 
             const assignmentSection = fantzawyaAdminElement("section", "fantz-admin-section is-wide");
