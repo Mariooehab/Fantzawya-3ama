@@ -5238,6 +5238,162 @@ form {
     overflow-wrap: anywhere;
 }
 
+/* Member directory role tags */
+.fantz-admin-member-name-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 10px;
+}
+
+.fantz-admin-member-tags {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.fantz-admin-member-tags .owner-tag {
+    margin: 0;
+    padding: 4px 8px;
+    border-radius: 7px;
+    font-size: 9px;
+    letter-spacing: .35px;
+}
+
+.fantz-admin-member-row {
+    align-items: center;
+}
+
+.fantz-admin-member-row.is-owner-member {
+    border-color: rgba(251, 191, 36, .32);
+    background: linear-gradient(110deg, rgba(251, 191, 36, .075), var(--surface-2) 58%);
+}
+
+.fantz-admin-member-row.is-owner-wife-member {
+    border-color: rgba(255, 105, 180, .28);
+}
+
+.fantz-admin-member-row.is-admin-member {
+    border-left: 3px solid rgba(96, 165, 250, .55);
+}
+
+.fantz-admin-member-tags .fantz-admin-member-banned {
+    border-color: rgba(255, 93, 115, .5);
+    color: #ff9aa8;
+    background: rgba(255, 93, 115, .13);
+}
+
+/* Study-time adjustment form */
+.fantz-admin-time-form {
+    display: grid;
+    grid-template-columns: minmax(220px, 1.45fr) minmax(170px, .9fr) minmax(220px, 1.2fr);
+    align-items: end;
+    gap: 12px;
+}
+
+.fantz-admin-duration-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.fantz-admin-time-form .fantz-admin-field {
+    min-width: 0;
+    margin: 0;
+}
+
+.fantz-admin-time-form textarea {
+    min-height: 48px;
+    height: 48px;
+    padding: 13px 14px;
+    resize: vertical;
+}
+
+/* Custom rank editor */
+.fantz-admin-role-form {
+    display: grid;
+    gap: 14px;
+}
+
+.fantz-admin-role-fields {
+    display: grid;
+    grid-template-columns: minmax(180px, 1.4fr) minmax(110px, .7fr) minmax(130px, .8fr);
+    gap: 12px;
+}
+
+.fantz-admin-role-fields .fantz-admin-field {
+    min-width: 0;
+    margin: 0;
+}
+
+.fantz-admin-role-fields input[type="color"] {
+    width: 100%;
+    height: 48px;
+    padding: 5px;
+}
+
+.fantz-admin-role-form h4 {
+    margin: 4px 0 -6px;
+    color: var(--ink);
+    font-size: 12px;
+    font-weight: 900;
+    letter-spacing: .8px;
+    text-transform: uppercase;
+}
+
+.fantz-admin-role-list {
+    margin-top: 4px;
+}
+
+.fantz-admin-rank-row {
+    align-items: center;
+}
+
+.fantz-admin-rank-row .fantz-admin-row-details {
+    flex-basis: 220px;
+}
+
+.fantz-admin-rank-row .fantz-admin-badge {
+    flex-shrink: 0;
+}
+
+@media (max-width: 760px) {
+    .fantz-admin-time-form {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .fantz-admin-role-fields {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    .fantz-admin-role-fields .fantz-admin-field:first-child {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 480px) {
+    .fantz-admin-member-row {
+        align-items: flex-start;
+    }
+
+    .fantz-admin-role-fields {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .fantz-admin-role-fields .fantz-admin-field:first-child {
+        grid-column: auto;
+    }
+
+    .fantz-admin-rank-row .fantz-admin-button-row {
+        width: 100%;
+    }
+
+    .fantz-admin-rank-row .fantz-admin-action {
+        flex: 1 1 auto;
+    }
+}
+
 .fantz-admin-badge {
     width: fit-content;
     padding: 4px 10px;
