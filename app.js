@@ -6834,30 +6834,72 @@ async function fantzawyaOpenAdminPanel() {
             );
             if (!visible.length) memberList.append(fantzawyaAdminElement("p", "fantz-admin-empty", "No matching members."));
             visible.forEach(member => {
-                const row = fantzawyaAdminElement("article", "fantz-admin-row");
+                const row = fantzawyaAdminElement("article", "fantz-admin-row fantz-admin-member-row");
                 const details = fantzawyaAdminElement("div", "fantz-admin-row-details");
                 const username = member.profile.username || "Unknown member";
-                const roleName = member.role?.active
-                    ? (member.role.role === "custom_admin"
-                        ? (roleDefinitionsSnapshot.docs.find(item => item.id === member.role.customRoleId)?.data()?.name || "Custom Admin")
-                        : member.role.role.replace("_", " "))
-                    : "Community Member";
+                const memberEmail = String(member.profile.email || member.role?.email || "").trim().toLowerCase();
+                const isOwnerMember = member.profile.isOwner === true
+                    || memberEmail === OWNER_EMAIL
+                    || (isOwnerAccount(auth.currentUser) && member.uid === auth.currentUser?.uid);
+                const isOwnerWifeMember = member.role?.role === "owner_wife" || memberEmail === OWNER_WIFE_EMAIL;
+                const roleDefinition = member.role?.role === "custom_admin"
+                    ? (roleDefinitionsSnapshot.docs.find(item => item.id === member.role.customRoleId)?.data() || {})
+                    : {};
                 const expires = member.ban?.expiresAt?.toDate?.();
                 const isBanned = member.ban?.active === true
                     && (member.ban.permanent === true || (expires && expires.getTime() > Date.now()));
+
+                const nameLine = fantzawyaAdminElement("div", "fantz-admin-member-name-line");
+                nameLine.append(fantzawyaAdminElement("strong", "", username));
+                const tags = fantzawyaAdminElement("div", "fantz-admin-member-tags");
+                const addMemberTag = (className, label, color = "") => {
+                    const tag = fantzawyaAdminElement("span", className, label);
+                    if (color && /^#[0-9a-f]{6}$/i.test(color)) {
+                        tag.style.setProperty("--custom-role-color", color);
+                    }
+                    tags.append(tag);
+                };
+
+                if (isOwnerMember) {
+                    addMemberTag("owner-tag owner-profile-badge", "👑 OWNER & MAKER");
+                    row.classList.add("is-owner-member");
+                } else if (isOwnerWifeMember) {
+                    addMemberTag("owner-tag owner-wife-tag", "💗 OWNER'S WIFE");
+                    row.classList.add("is-owner-wife-member");
+                } else if (member.role?.active && member.role.role === "custom_admin") {
+                    const customName = roleDefinition.name || member.role.customRoleName || "Custom Admin";
+                    const customIcon = roleDefinition.icon || member.role.customRoleIcon || "🛡️";
+                    const customColor = roleDefinition.color || member.role.customRoleColor || "";
+                    addMemberTag("owner-tag custom-admin-tag", customIcon + " " + String(customName).toUpperCase(), customColor);
+                    row.classList.add("is-admin-member");
+                } else if (member.role?.active) {
+                    addMemberTag("owner-tag admin-tag", "🛡️ " + (member.role.role || "ADMIN").replace(/_/g, " ").toUpperCase());
+                    row.classList.add("is-admin-member");
+                }
+
+                if (isBanned) addMemberTag("owner-tag fantz-admin-member-banned", "⛔ BANNED");
+                nameLine.append(tags);
                 details.append(
-                    fantzawyaAdminElement("strong", "", username),
-                    fantzawyaAdminElement("small", "", member.uid + " · " + roleName + (isBanned ? " · BANNED" : ""))
+                    nameLine,
+                    fantzawyaAdminElement("small", "", member.uid)
                 );
                 row.append(details);
-                if (fantzawyaCanAdmin("manage_bans") && member.uid !== auth.currentUser?.uid
-                    && (member.profile.email || "").toLowerCase() !== OWNER_EMAIL
-                    && (member.profile.email || "").toLowerCase() !== OWNER_WIFE_EMAIL) {
+
+                // The owner and Owner's Wife are protected accounts: no BAN or UNBAN control is rendered.
+                if (fantzawyaCanAdmin("manage_bans")
+                    && member.uid !== auth.currentUser?.uid
+                    && !isOwnerMember
+                    && !isOwnerWifeMember) {
                     const action = fantzawyaAdminElement("button", "fantz-admin-action " + (isBanned ? "is-credit" : "is-danger"), isBanned ? "UNBAN" : "BAN");
                     action.type = "button";
                     action.addEventListener("click", async () => {
                         action.disabled = true;
                         try {
+                            if (isOwnerMember || isOwnerWifeMember) {
+                                appAlert("Protected accounts cannot be banned.");
+                                action.disabled = false;
+                                return;
+                            }
                             const banRef = doc(db, "userBans", member.uid);
                             if (isBanned) {
                                 await updateDoc(banRef, {
@@ -6903,8 +6945,7 @@ async function fantzawyaOpenAdminPanel() {
                     row.append(action);
                 }
                 memberList.append(row);
-            });
-        };
+            });        };
         memberSearch.addEventListener("input", () => renderMembers(memberSearch.value));
         renderMembers("");
         membersSection.append(memberSearch, memberList);
