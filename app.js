@@ -84,6 +84,7 @@ maintenanceOverlay.innerHTML = `
     <p class="maintenance-mode-eyebrow">FANTZAWYA 3AMA • SYSTEM UPDATE</p>
     <h1 id="maintenanceModeTitle">System Update</h1>
     <p id="maintenanceModeMessage">We're checking the system status. Please wait...</p>
+    <p id="maintenanceModeEta" class="maintenance-mode-eta" hidden></p>
     <div class="maintenance-mode-status"><span></span> SYSTEM STATUS</div>
     <button id="maintenanceModeRetry" type="button">CHECK AGAIN</button>
     <p class="maintenance-mode-footer">Thank you for your patience.</p>
@@ -97,6 +98,7 @@ maintenanceStyle.textContent = `
   .maintenance-mode-eyebrow{margin:0 0 12px;color:#caff45;font-size:10px;font-weight:900;letter-spacing:2.2px}
   #maintenanceModeTitle{margin:0 0 16px;font-size:clamp(27px,6vw,40px);font-weight:900;letter-spacing:-1px}
   #maintenanceModeMessage{margin:0 auto;max-width:390px;color:#b9c2bd;font-size:15px;line-height:1.9;white-space:pre-wrap}
+  .maintenance-mode-eta{margin:14px 0 0;color:#caff45;font-size:12px;font-weight:800}
   .maintenance-mode-status{display:inline-flex;align-items:center;gap:9px;margin:27px 0 22px;padding:9px 13px;border:1px solid rgba(255,190,80,.25);border-radius:99px;color:#ffca7a;font-size:10px;font-weight:900;letter-spacing:1.2px}
   .maintenance-mode-status span{width:7px;height:7px;border-radius:50%;background:#ffb84d;box-shadow:0 0 12px #ffb84d}
   #maintenanceModeRetry{display:block;width:100%;padding:14px 18px;border:0;border-radius:13px;background:#caff45;color:#10140a;font-weight:900;letter-spacing:1px}
@@ -114,6 +116,12 @@ function renderMaintenanceMode(update = {}) {
     const messageText = document.getElementById("maintenanceModeMessage");
     if (title) title.textContent = String(update.stopTitle || "System Update").trim();
     if (messageText) messageText.textContent = String(update.stopMessage || "Fantzawya 3ama is temporarily unavailable while we make improvements. Please try again shortly.").trim();
+    const eta = document.getElementById("maintenanceModeEta");
+    const etaText = String(update.stopEstimatedTime || "").trim();
+    if (eta) {
+        eta.textContent = etaText ? "EXPECTED RETURN: " + etaText : "";
+        eta.hidden = !etaText;
+    }
     maintenanceOverlay.hidden = update.stop !== true;
     maintenanceModeActive = update.stop === true;
 }
