@@ -6069,7 +6069,7 @@ async function openLeague(leagueId, league) {
     activeLeagueId = leagueId; activeLeagueData = league;
     const sendInviteButton = document.getElementById("sendLeagueInviteBtn"); if (sendInviteButton) sendInviteButton.disabled = false;
     document.getElementById("activeLeagueTitle").textContent = league.name || "Study League";
-    document.getElementById("activeLeagueCode").textContent = `Invite code: ${league.inviteCode || "—"} • ${league.rankingFromZero === true ? "Ranking starts from each member's join date." : "Ranking includes all-time study history."} Share this code with friends.`;
+    document.getElementById("activeLeagueCode").textContent = `Invite code: ${league.inviteCode || "—"} • ${league.rankingFromZero === true ? "Counts real study sessions only from each member's join date; admin-added time is excluded." : "Ranking includes all-time study history and profile time adjustments."} Share this code with friends.`;
     await renderLeagueManagement();
     await Promise.all([loadLeagueTasks(), loadLeagueRanking()]);
 }
@@ -6337,13 +6337,19 @@ async function loadLeagueRanking() {
         members.forEach(member => {
             const memberProfile = profileDataByUid.get(member.uid) || {};
             member.stats = calculateStudyStatistics(recordsByUser.get(member.uid) || [], memberProfile.studyTimeZone || "UTC");
-            const penaltySeconds = Math.max(0, Math.floor(Number(memberProfile.studyTimePenaltySeconds) || 0));
-            const creditSeconds = Math.max(0, Math.floor(Number(memberProfile.studyTimeCreditSeconds) || 0));
-            member.stats.totalSeconds = Math.max(0, member.stats.totalSeconds - penaltySeconds + creditSeconds);
+            // Zero-based league rankings use only real study-session records after this member joined.
+            // Admin-added credits and profile-level time adjustments never inflate or reduce this league score.
+            if (activeLeagueData.rankingFromZero !== true) {
+                const penaltySeconds = Math.max(0, Math.floor(Number(memberProfile.studyTimePenaltySeconds) || 0));
+                const creditSeconds = Math.max(0, Math.floor(Number(memberProfile.studyTimeCreditSeconds) || 0));
+                member.stats.totalSeconds = Math.max(0, member.stats.totalSeconds - penaltySeconds + creditSeconds);
+            }
         });
         const ranked = [...members.values()].sort((a,b) => b.stats.totalSeconds-a.stats.totalSeconds || a.username.localeCompare(b.username));
         list.replaceChildren();
-        ranked.forEach((member, i) => { const row = document.createElement("div"); row.className = "friend-list-row"; const name = document.createElement("strong"); name.textContent = `${i+1}. ${member.username}${member.uid === auth.currentUser.uid ? " (YOU)" : ""}`; if (ownerUids.has(member.uid)) appendOwnerTag(name, "👑 OWNER"); else if (adminUids.has(member.uid)) appendOwnerTag(name, "🛡️ ADMIN", "admin-tag"); const time = document.createElement("small"); time.textContent = `${formatStudyDuration(member.stats.totalSeconds)} total · ${member.stats.completedSessions} sessions · ${member.stats.studyDays} study days`; time.title = activeLeagueData.rankingFromZero === true ? "Study time since this member joined the league; profile totals are unchanged." : "Total study time from completed timer and shared sessions"; row.append(name,time); list.append(row); });
+        ranked.forEach((member, i) => { const row = document.createElement("div"); row.className = "friend-list-row"; const name = document.createElement("strong"); name.textContent = `${i+1}. ${member.username}${member.uid === auth.currentUser.uid ? " (YOU)" : ""}`; if (ownerUids.has(member.uid)) appendOwnerTag(name, "👑 OWNER"); else if (adminUids.has(member.uid)) appendOwnerTag(name, "🛡️ ADMIN", "admin-tag"); const time = document.createElement("small"); time.textContent = `${formatStudyDuration(member.stats.totalSeconds)} total · ${member.stats.completedSessions} sessions · ${member.stats.studyDays} study days`; time.title = activeLeagueData.rankingFromZero === true
+            ? "Actual completed study sessions since this member joined. Admin-added time and profile-level adjustments are excluded; profile totals are unchanged."
+            : "All-time completed study sessions, including profile-level admin time adjustments."; row.append(name,time); list.append(row); });
     } catch (error) { console.error(error); list.textContent = `Could not calculate ranking (${error.code || error.message}).`; }
 }
 
