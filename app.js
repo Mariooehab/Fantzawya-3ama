@@ -69,6 +69,84 @@ const saveExamBtn = document.getElementById("saveExamBtn");
 const examDateInput = document.getElementById("examDate");
 
 
+
+// GLOBAL MAINTENANCE MODE
+// The public appUpdates/latest document controls this gate for signed-out and signed-in visitors.
+const maintenanceOverlay = document.createElement("section");
+maintenanceOverlay.id = "maintenanceModeOverlay";
+maintenanceOverlay.hidden = false;
+maintenanceOverlay.setAttribute("role", "alertdialog");
+maintenanceOverlay.setAttribute("aria-modal", "true");
+maintenanceOverlay.setAttribute("aria-labelledby", "maintenanceModeTitle");
+maintenanceOverlay.innerHTML = `
+  <div class="maintenance-mode-card">
+    <div class="maintenance-mode-icon" aria-hidden="true">⚙</div>
+    <p class="maintenance-mode-eyebrow">FANTZAWYA 3AMA • SYSTEM UPDATE</p>
+    <h1 id="maintenanceModeTitle">System Update</h1>
+    <p id="maintenanceModeMessage">We're checking the system status. Please wait...</p>
+    <div class="maintenance-mode-status"><span></span> SYSTEM STATUS</div>
+    <button id="maintenanceModeRetry" type="button">CHECK AGAIN</button>
+    <p class="maintenance-mode-footer">Thank you for your patience.</p>
+  </div>`;
+const maintenanceStyle = document.createElement("style");
+maintenanceStyle.textContent = `
+  #maintenanceModeOverlay{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:22px;background:radial-gradient(ellipse at 50% 0%,rgba(190,255,0,.12),transparent 48%),#090b0d;color:#f4f7f2;font-family:Outfit,system-ui,sans-serif}
+  #maintenanceModeOverlay[hidden]{display:none!important}
+  .maintenance-mode-card{width:min(100%,520px);padding:clamp(28px,6vw,52px);text-align:center;border:1px solid rgba(190,255,0,.28);border-radius:26px;background:linear-gradient(145deg,#171c1b,#101313);box-shadow:0 24px 90px rgba(0,0,0,.55),0 0 50px rgba(190,255,0,.07)}
+  .maintenance-mode-icon{display:grid;place-items:center;width:76px;height:76px;margin:0 auto 24px;border-radius:22px;background:rgba(190,255,0,.12);color:#caff45;font-size:38px}
+  .maintenance-mode-eyebrow{margin:0 0 12px;color:#caff45;font-size:10px;font-weight:900;letter-spacing:2.2px}
+  #maintenanceModeTitle{margin:0 0 16px;font-size:clamp(27px,6vw,40px);font-weight:900;letter-spacing:-1px}
+  #maintenanceModeMessage{margin:0 auto;max-width:390px;color:#b9c2bd;font-size:15px;line-height:1.9;white-space:pre-wrap}
+  .maintenance-mode-status{display:inline-flex;align-items:center;gap:9px;margin:27px 0 22px;padding:9px 13px;border:1px solid rgba(255,190,80,.25);border-radius:99px;color:#ffca7a;font-size:10px;font-weight:900;letter-spacing:1.2px}
+  .maintenance-mode-status span{width:7px;height:7px;border-radius:50%;background:#ffb84d;box-shadow:0 0 12px #ffb84d}
+  #maintenanceModeRetry{display:block;width:100%;padding:14px 18px;border:0;border-radius:13px;background:#caff45;color:#10140a;font-weight:900;letter-spacing:1px}
+  .maintenance-mode-footer{margin:19px 0 0;color:#77817b;font-size:11px}
+  @media(max-width:480px){.maintenance-mode-card{padding:30px 22px;border-radius:20px}}
+`;
+document.head.appendChild(maintenanceStyle);
+document.body.appendChild(maintenanceOverlay);
+
+let maintenanceModeActive = false;
+let maintenanceModeUnsubscribe = null;
+
+function renderMaintenanceMode(update = {}) {
+    const title = document.getElementById("maintenanceModeTitle");
+    const messageText = document.getElementById("maintenanceModeMessage");
+    if (title) title.textContent = String(update.stopTitle || "System Update").trim();
+    if (messageText) messageText.textContent = String(update.stopMessage || "Fantzawya 3ama is temporarily unavailable while we make improvements. Please try again shortly.").trim();
+    maintenanceOverlay.hidden = update.stop !== true;
+    maintenanceModeActive = update.stop === true;
+}
+
+function startMaintenanceModeListener() {
+    maintenanceModeUnsubscribe?.();
+    maintenanceModeUnsubscribe = onSnapshot(
+        doc(db, "appUpdates", "latest"),
+        snapshot => {
+            renderMaintenanceMode(snapshot.exists() ? snapshot.data() : {});
+        },
+        error => {
+            console.error("Maintenance mode status could not be verified:", error);
+            const title = document.getElementById("maintenanceModeTitle");
+            const messageText = document.getElementById("maintenanceModeMessage");
+            if (title) title.textContent = "Connection Check Required";
+            if (messageText) messageText.textContent = "We couldn't verify whether Fantzawya 3ama is available. Connect to the internet and try again.";
+            maintenanceOverlay.hidden = false;
+            maintenanceModeActive = true;
+        }
+    );
+}
+
+document.getElementById("maintenanceModeRetry")?.addEventListener("click", () => {
+    const button = document.getElementById("maintenanceModeRetry");
+    if (button) button.textContent = "CHECKING...";
+    startMaintenanceModeListener();
+    if (button) window.setTimeout(() => { button.textContent = "CHECK AGAIN"; }, 1200);
+});
+
+startMaintenanceModeListener();
+
+
 /* PAGE NAVIGATION */
 function showPage(pageName) {
     const validPages = ["overview", "study", "prayers", "exams", "challenges", "leaderboard", "friends", "league", "todo", "backlog", "profile", "admin"];
