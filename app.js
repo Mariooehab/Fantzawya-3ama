@@ -7166,12 +7166,14 @@ async function fantzawyaOpenAdminPanel() {
                         unbanButton.disabled = true;
                         try {
                             const batch = writeBatch(db);
+                            const unbanIssuerRole = isOwnerAccount(auth.currentUser) ? "owner"
+                                : fantzawyaAdminRole === "owner_wife" ? "owner_wife" : "admin";
                             batch.update(doc(db, "userBans", member.uid), {
                                 active: false,
                                 permanent: false,
                                 expiresAt: null,
                                 issuedBy: auth.currentUser.uid,
-                                issuedByRole,
+                                issuedByRole: unbanIssuerRole,
                                 updatedAt: serverTimestamp()
                             });
                             batch.update(doc(db, "publicProfiles", member.uid), {
