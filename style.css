@@ -2238,9 +2238,14 @@ form {
 }
 
 .friend-profile-ban-status {
+    display: block;
+    width: min(520px, calc(100% - 28px));
     margin: 8px auto 14px;
-    padding: 7px 13px;
-    font-size: 10px;
+    padding: 12px 15px;
+    font-size: 11px;
+    line-height: 1.75;
+    text-align: left;
+    white-space: pre-line;
 }
 
 .community-loading,
@@ -7585,4 +7590,73 @@ button .icon svg {
 .logout-btn svg {
     width: 22px;
     height: 22px;
+}
+
+
+/* Dedicated ban-center form and active-ban directory */
+.fantz-admin-ban-form {
+    display: grid;
+    gap: 12px;
+}
+
+.fantz-admin-ban-fields {
+    display: grid;
+    grid-template-columns: minmax(220px, 1.2fr) minmax(170px, .8fr);
+    gap: 10px 14px;
+    align-items: end;
+}
+
+.fantz-admin-ban-fields .fantz-admin-field {
+    min-width: 0;
+    margin: 0;
+}
+
+.fantz-admin-ban-fields .fantz-admin-field:last-child {
+    grid-column: 1 / -1;
+}
+
+.fantz-admin-custom-ban-duration {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.fantz-admin-custom-ban-duration .fantz-admin-field {
+    min-width: 0;
+    margin: 0;
+}
+
+.fantz-admin-ban-form textarea {
+    min-height: 88px;
+}
+
+.fantz-admin-ban-center h4 {
+    margin: 20px 0 12px;
+    font-size: 13px;
+    font-weight: 900;
+    letter-spacing: .7px;
+    text-transform: uppercase;
+}
+
+.fantz-admin-ban-row {
+    align-items: center;
+    border-left: 3px solid rgba(255, 93, 115, .65);
+}
+
+.fantz-admin-ban-reason {
+    margin: 7px 0 0;
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 680px) {
+    .fantz-admin-ban-fields {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .fantz-admin-ban-fields .fantz-admin-field:last-child {
+        grid-column: auto;
+    }
 }
