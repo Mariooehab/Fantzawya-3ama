@@ -159,8 +159,9 @@ function renderMaintenanceMode(update = {}) {
         eta.textContent = etaText ? "EXPECTED RETURN: " + etaText : "";
         eta.hidden = !etaText;
     }
-    maintenanceOverlay.hidden = !shouldStop;
-    maintenanceModeActive = shouldStop;
+    // Keep maintenance bypassed on localhost, while still allowing the scheduled notice to be previewed.
+    maintenanceOverlay.hidden = isLocalDevelopment || !shouldStop;
+    maintenanceModeActive = shouldStop && !isLocalDevelopment;
 
     const noticeEnabled = update.scheduleNoticeEnabled === true;
     const noticeIsDue = noticeEnabled && hasSchedule && now < scheduledStop && !shouldStop;
@@ -217,10 +218,11 @@ document.getElementById("maintenanceModeRetry")?.addEventListener("click", () =>
 });
 
 // Local development and Android are not affected by the website maintenance gate.
-if (window.Capacitor?.isNativePlatform?.() || isLocalDevelopment) {
+if (window.Capacitor?.isNativePlatform?.()) {
     maintenanceOverlay.hidden = true;
     maintenanceNotice.hidden = true;
 } else {
+    // Listen on localhost too: show announcement there, but never block local development.
     startMaintenanceModeListener();
 }
 
