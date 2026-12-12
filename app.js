@@ -6993,6 +6993,8 @@ async function fantzawyaOpenAdminPanel() {
                 option.textContent = label;
                 banDurationSelect.append(option);
             });
+            // Default to a temporary ban so a permanent ban is always an intentional choice.
+            banDurationSelect.value = "24h";
 
             const customDurationWrap = fantzawyaAdminElement("div", "fantz-admin-custom-ban-duration");
             const customDurationInput = document.createElement("input");
