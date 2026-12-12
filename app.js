@@ -928,6 +928,7 @@ async function loadDashboard(user, fallbackUsername = "") {
     await runForCurrentUser("friends", async () => loadFriends(user.uid));
     await runForCurrentUser("study session restoration", async () => restoreStudySession(user.uid));
     await runForCurrentUser("update announcement", async () => checkForAppUpdateAnnouncement(user));
+    showWhatsAppChannelInvitation();
     return true;
 }
 
@@ -8120,33 +8121,33 @@ onAuthStateChanged(auth, async user => {
 
 
 /* ONE-TIME OFFICIAL WHATSAPP CHANNEL INVITATION */
-(() => {
+function showWhatsAppChannelInvitation() {
     const modal = document.getElementById("whatsappChannelModal");
     const joinLink = document.getElementById("whatsappChannelJoin");
     if (!modal || !joinLink) return;
 
     const storageKey = "fantzawya_whatsapp_channel_invited_v1";
-    let alreadyAccepted = false;
     try {
-        alreadyAccepted = localStorage.getItem(storageKey) === "1";
+        if (localStorage.getItem(storageKey) === "1") return;
     } catch (error) {
         console.warn("Could not read WhatsApp invitation preference:", error);
     }
 
-    if (!alreadyAccepted) {
-        modal.hidden = false;
-        modal.setAttribute("aria-hidden", "false");
-        document.body.classList.add("whatsapp-channel-open");
+    if (!joinLink.dataset.invitationHandlerReady) {
+        joinLink.dataset.invitationHandlerReady = "1";
+        joinLink.addEventListener("click", () => {
+            try {
+                localStorage.setItem(storageKey, "1");
+            } catch (error) {
+                console.warn("Could not save WhatsApp invitation preference:", error);
+            }
+            modal.hidden = true;
+            modal.setAttribute("aria-hidden", "true");
+            document.body.classList.remove("whatsapp-channel-open");
+        });
     }
 
-    joinLink.addEventListener("click", () => {
-        try {
-            localStorage.setItem(storageKey, "1");
-        } catch (error) {
-            console.warn("Could not save WhatsApp invitation preference:", error);
-        }
-        modal.hidden = true;
-        modal.setAttribute("aria-hidden", "true");
-        document.body.classList.remove("whatsapp-channel-open");
-    });
-})();
+    modal.hidden = false;
+    modal.setAttribute("aria-hidden", "false");
+    document.body.classList.add("whatsapp-channel-open");
+}
