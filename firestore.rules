@@ -204,11 +204,11 @@ service cloud.firestore {
         && event.createdAt == request.time;
     }
 
-    // USERS
-    // Remote update announcements are readable by signed-in users only.
-  // Publish or edit announcements manually from Firebase Console.
+    // Public, read-only app status and update settings.
+  // This must be readable before authentication so maintenance mode can block the login screen.
+  // Publish or edit settings manually from Firebase Console.
   match /appUpdates/{updateId} {
-    allow read: if signedIn();
+    allow read: if true;
     allow create, update, delete: if false;
   }
 
