@@ -8116,3 +8116,37 @@ onAuthStateChanged(auth, async user => {
 
 
 
+
+
+
+/* ONE-TIME OFFICIAL WHATSAPP CHANNEL INVITATION */
+(() => {
+    const modal = document.getElementById("whatsappChannelModal");
+    const joinLink = document.getElementById("whatsappChannelJoin");
+    if (!modal || !joinLink) return;
+
+    const storageKey = "fantzawya_whatsapp_channel_invited_v1";
+    let alreadyAccepted = false;
+    try {
+        alreadyAccepted = localStorage.getItem(storageKey) === "1";
+    } catch (error) {
+        console.warn("Could not read WhatsApp invitation preference:", error);
+    }
+
+    if (!alreadyAccepted) {
+        modal.hidden = false;
+        modal.setAttribute("aria-hidden", "false");
+        document.body.classList.add("whatsapp-channel-open");
+    }
+
+    joinLink.addEventListener("click", () => {
+        try {
+            localStorage.setItem(storageKey, "1");
+        } catch (error) {
+            console.warn("Could not save WhatsApp invitation preference:", error);
+        }
+        modal.hidden = true;
+        modal.setAttribute("aria-hidden", "true");
+        document.body.classList.remove("whatsapp-channel-open");
+    });
+})();
