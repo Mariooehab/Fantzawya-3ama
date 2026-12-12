@@ -71,7 +71,8 @@ const examDateInput = document.getElementById("examDate");
 
 
 // GLOBAL MAINTENANCE MODE
-// The public appUpdates/latest document controls this gate for signed-out and signed-in visitors.
+// Local development bypass: maintenance never blocks localhost, but remains active on the published website.
+const isLocalDevelopment = ["localhost", "127.0.0.1", "::1"].includes(window.location.hostname);
 const maintenanceOverlay = document.createElement("section");
 maintenanceOverlay.id = "maintenanceModeOverlay";
 maintenanceOverlay.hidden = true;
@@ -89,10 +90,24 @@ maintenanceOverlay.innerHTML = `
     <button id="maintenanceModeRetry" type="button">CHECK AGAIN</button>
     <p class="maintenance-mode-footer">Thank you for your patience.</p>
   </div>`;
+const maintenanceNotice = document.createElement("aside");
+maintenanceNotice.id = "maintenanceScheduledNotice";
+maintenanceNotice.hidden = true;
+maintenanceNotice.setAttribute("role", "status");
+maintenanceNotice.innerHTML = `
+  <div class="maintenance-scheduled-content">
+    <div class="maintenance-scheduled-icon">🔔</div>
+    <div class="maintenance-scheduled-copy">
+      <strong id="maintenanceNoticeTitle">Upcoming update</strong>
+      <p id="maintenanceNoticeMessage"></p>
+      <small id="maintenanceNoticeTime"></small>
+    </div>
+    <button id="maintenanceNoticeClose" type="button" aria-label="Dismiss notification">×</button>
+  </div>`;
 const maintenanceStyle = document.createElement("style");
 maintenanceStyle.textContent = `
   #maintenanceModeOverlay{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:22px;background:radial-gradient(ellipse at 50% 0%,rgba(190,255,0,.12),transparent 48%),#090b0d;color:#f4f7f2;font-family:Outfit,system-ui,sans-serif}
-  #maintenanceModeOverlay[hidden]{display:none!important}
+  #maintenanceModeOverlay[hidden],#maintenanceScheduledNotice[hidden]{display:none!important}
   .maintenance-mode-card{width:min(100%,520px);padding:clamp(28px,6vw,52px);text-align:center;border:1px solid rgba(190,255,0,.28);border-radius:26px;background:linear-gradient(145deg,#171c1b,#101313);box-shadow:0 24px 90px rgba(0,0,0,.55),0 0 50px rgba(190,255,0,.07)}
   .maintenance-mode-icon{display:grid;place-items:center;width:76px;height:76px;margin:0 auto 24px;border-radius:22px;background:rgba(190,255,0,.12);color:#caff45;font-size:38px}
   .maintenance-mode-eyebrow{margin:0 0 12px;color:#caff45;font-size:10px;font-weight:900;letter-spacing:2.2px}
@@ -103,15 +118,37 @@ maintenanceStyle.textContent = `
   .maintenance-mode-status span{width:7px;height:7px;border-radius:50%;background:#ffb84d;box-shadow:0 0 12px #ffb84d}
   #maintenanceModeRetry{display:block;width:100%;padding:14px 18px;border:0;border-radius:13px;background:#caff45;color:#10140a;font-weight:900;letter-spacing:1px}
   .maintenance-mode-footer{margin:19px 0 0;color:#77817b;font-size:11px}
-  @media(max-width:480px){.maintenance-mode-card{padding:30px 22px;border-radius:20px}}
+  #maintenanceScheduledNotice{position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:2147483000;width:min( calc(100% - 28px),560px);font-family:Outfit,system-ui,sans-serif;color:#f4f7f2}
+  .maintenance-scheduled-content{display:flex;align-items:flex-start;gap:13px;padding:16px 17px;border:1px solid rgba(202,255,69,.32);border-radius:17px;background:rgba(17,22,19,.97);box-shadow:0 14px 45px rgba(0,0,0,.38);backdrop-filter:blur(14px)}
+  .maintenance-scheduled-icon{font-size:22px}
+  .maintenance-scheduled-copy{flex:1;min-width:0}
+  .maintenance-scheduled-copy strong{display:block;color:#caff45;font-size:13px;font-weight:900}
+  .maintenance-scheduled-copy p{margin:5px 0;color:#e0e7e1;font-size:13px;line-height:1.6}
+  .maintenance-scheduled-copy small{color:#a5b19f;font-size:11px}
+  #maintenanceNoticeClose{border:0;background:transparent;color:#aab4aa;font-size:24px;line-height:1;cursor:pointer}
+  @media(max-width:480px){.maintenance-mode-card{padding:30px 22px;border-radius:20px}#maintenanceScheduledNotice{top:10px}}
 `;
 document.head.appendChild(maintenanceStyle);
 document.body.appendChild(maintenanceOverlay);
+document.body.appendChild(maintenanceNotice);
 
 let maintenanceModeActive = false;
 let maintenanceModeUnsubscribe = null;
+let maintenanceScheduleTimer = null;
+let latestMaintenanceUpdate = {};
+let maintenanceNoticeDismissedFor = "";
 
 function renderMaintenanceMode(update = {}) {
+    latestMaintenanceUpdate = update || {};
+    const now = Date.now();
+    const scheduledStop = update.scheduledStopAt ? new Date(update.scheduledStopAt).getTime() : NaN;
+    const leadMinutes = Math.max(0, Number(update.scheduleNoticeLeadMinutes ?? 30) || 0);
+    const noticeStartsAt = scheduledStop - leadMinutes * 60 * 1000;
+    const hasSchedule = Number.isFinite(scheduledStop);
+    const scheduleReached = hasSchedule && now >= scheduledStop;
+    const manuallyStopped = update.stop === true;
+    const shouldStop = manuallyStopped || scheduleReached;
+
     const title = document.getElementById("maintenanceModeTitle");
     const messageText = document.getElementById("maintenanceModeMessage");
     if (title) title.textContent = String(update.stopTitle || "System Update").trim();
@@ -122,17 +159,44 @@ function renderMaintenanceMode(update = {}) {
         eta.textContent = etaText ? "EXPECTED RETURN: " + etaText : "";
         eta.hidden = !etaText;
     }
-    maintenanceOverlay.hidden = update.stop !== true;
-    maintenanceModeActive = update.stop === true;
+    maintenanceOverlay.hidden = !shouldStop;
+    maintenanceModeActive = shouldStop;
+
+    const noticeEnabled = update.scheduleNoticeEnabled === true;
+    const noticeIsDue = noticeEnabled && hasSchedule && now >= noticeStartsAt && now < scheduledStop && !shouldStop;
+    const notice = document.getElementById("maintenanceScheduledNotice");
+    const scheduleKey = String(update.scheduledStopAt || "");
+    if (maintenanceNoticeDismissedFor !== scheduleKey && noticeIsDue) {
+        const noticeTitle = document.getElementById("maintenanceNoticeTitle");
+        const noticeMessage = document.getElementById("maintenanceNoticeMessage");
+        const noticeTime = document.getElementById("maintenanceNoticeTime");
+        if (noticeTitle) noticeTitle.textContent = String(update.scheduleNoticeTitle || "Upcoming system update");
+        if (noticeMessage) noticeMessage.textContent = String(update.scheduleNoticeMessage || "Please save your study time and get ready for the upcoming update.");
+        if (noticeTime) noticeTime.textContent = "Scheduled: " + new Date(scheduledStop).toLocaleString();
+        notice.hidden = false;
+    } else {
+        notice.hidden = true;
+    }
+
+    if (maintenanceScheduleTimer) window.clearTimeout(maintenanceScheduleTimer);
+    const nextTransition = noticeEnabled && hasSchedule && now < noticeStartsAt
+        ? noticeStartsAt
+        : hasSchedule && now < scheduledStop ? scheduledStop : null;
+    if (nextTransition && !isLocalDevelopment) {
+        maintenanceScheduleTimer = window.setTimeout(() => renderMaintenanceMode(latestMaintenanceUpdate), Math.min(nextTransition - now + 50, 2147483000));
+    }
 }
+
+document.getElementById("maintenanceNoticeClose")?.addEventListener("click", () => {
+    maintenanceNoticeDismissedFor = String(latestMaintenanceUpdate.scheduledStopAt || "");
+    maintenanceNotice.hidden = true;
+});
 
 function startMaintenanceModeListener() {
     maintenanceModeUnsubscribe?.();
     maintenanceModeUnsubscribe = onSnapshot(
         doc(db, "appUpdates", "latest"),
-        snapshot => {
-            renderMaintenanceMode(snapshot.exists() ? snapshot.data() : {});
-        },
+        snapshot => renderMaintenanceMode(snapshot.exists() ? snapshot.data() : {}),
         error => {
             console.error("Maintenance mode status could not be verified:", error);
             const title = document.getElementById("maintenanceModeTitle");
@@ -152,9 +216,10 @@ document.getElementById("maintenanceModeRetry")?.addEventListener("click", () =>
     if (button) window.setTimeout(() => { button.textContent = "CHECK AGAIN"; }, 1200);
 });
 
-// This switch is for the website only; the Android app keeps its separate update flow.
-if (window.Capacitor?.isNativePlatform?.()) {
+// Local development and Android are not affected by the website maintenance gate.
+if (window.Capacitor?.isNativePlatform?.() || isLocalDevelopment) {
     maintenanceOverlay.hidden = true;
+    maintenanceNotice.hidden = true;
 } else {
     startMaintenanceModeListener();
 }
