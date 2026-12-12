@@ -74,7 +74,7 @@ const examDateInput = document.getElementById("examDate");
 // The public appUpdates/latest document controls this gate for signed-out and signed-in visitors.
 const maintenanceOverlay = document.createElement("section");
 maintenanceOverlay.id = "maintenanceModeOverlay";
-maintenanceOverlay.hidden = false;
+maintenanceOverlay.hidden = true;
 maintenanceOverlay.setAttribute("role", "alertdialog");
 maintenanceOverlay.setAttribute("aria-modal", "true");
 maintenanceOverlay.setAttribute("aria-labelledby", "maintenanceModeTitle");
