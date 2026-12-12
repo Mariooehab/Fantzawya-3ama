@@ -152,7 +152,12 @@ document.getElementById("maintenanceModeRetry")?.addEventListener("click", () =>
     if (button) window.setTimeout(() => { button.textContent = "CHECK AGAIN"; }, 1200);
 });
 
-startMaintenanceModeListener();
+// This switch is for the website only; the Android app keeps its separate update flow.
+if (window.Capacitor?.isNativePlatform?.()) {
+    maintenanceOverlay.hidden = true;
+} else {
+    startMaintenanceModeListener();
+}
 
 
 /* PAGE NAVIGATION */
