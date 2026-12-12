@@ -507,12 +507,15 @@ service cloud.firestore {
 
       allow update: if hasAdminPermission('manage_bans')
         && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['isBanned', 'banExpiresAt', 'updatedAt'])
+          .hasOnly(['isBanned', 'banExpiresAt', 'banPermanent', 'banReason', 'updatedAt'])
         && request.resource.data.isBanned is bool
         && (
           request.resource.data.banExpiresAt == null
           || request.resource.data.banExpiresAt is timestamp
         )
+        && (!('banPermanent' in request.resource.data) || request.resource.data.banPermanent is bool)
+        && (!('banReason' in request.resource.data)
+          || (request.resource.data.banReason is string && request.resource.data.banReason.size() <= 500))
         && request.resource.data.updatedAt == request.time;
 
       allow update: if canManageAdminRoles()
