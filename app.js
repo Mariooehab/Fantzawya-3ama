@@ -163,7 +163,7 @@ function renderMaintenanceMode(update = {}) {
     maintenanceModeActive = shouldStop;
 
     const noticeEnabled = update.scheduleNoticeEnabled === true;
-    const noticeIsDue = noticeEnabled && hasSchedule && now >= noticeStartsAt && now < scheduledStop && !shouldStop;
+    const noticeIsDue = noticeEnabled && hasSchedule && now < scheduledStop && !shouldStop;
     const notice = document.getElementById("maintenanceScheduledNotice");
     const scheduleKey = String(update.scheduledStopAt || "");
     if (maintenanceNoticeDismissedFor !== scheduleKey && noticeIsDue) {
