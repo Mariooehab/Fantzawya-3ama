@@ -2734,9 +2734,18 @@ async function openFriendProfile(person, favorite) {
     const banExpiry = person.banExpiresAt?.toMillis?.() || 0;
     const currentlyBanned = person.isBanned === true && (!banExpiry || banExpiry > Date.now());
     banStatus.hidden = !currentlyBanned;
-    banStatus.textContent = currentlyBanned
-        ? "BANNED" + (banExpiry ? " · Until " + new Date(banExpiry).toLocaleString() : " · Permanent ban")
-        : "";
+    if (currentlyBanned) {
+        const isPermanentBan = person.banPermanent === true || !banExpiry;
+        const banLines = [
+            "⛔ ACCOUNT BANNED",
+            "Duration: " + (isPermanentBan ? "PERMANENT" : "TEMPORARY"),
+            ...(isPermanentBan ? [] : ["Ban ends: " + new Date(banExpiry).toLocaleString()]),
+            ...(person.banReason ? ["Reason: " + String(person.banReason)] : [])
+        ];
+        banStatus.textContent = banLines.join("\\n");
+    } else {
+        banStatus.textContent = "";
+    }
     const addFriendButton = document.getElementById("friendProfileAdd");
     const favoriteButton = document.getElementById("friendProfileFavorite");
     const removeFriendButton = document.getElementById("friendProfileRemove");
@@ -6925,65 +6934,6 @@ async function fantzawyaOpenAdminPanel() {
                 );
                 row.append(details);
 
-                // The owner and Owner's Wife are protected accounts: no BAN or UNBAN control is rendered.
-                if (fantzawyaCanAdmin("manage_bans")
-                    && member.uid !== auth.currentUser?.uid
-                    && !isOwnerMember
-                    && !isOwnerWifeMember) {
-                    const action = fantzawyaAdminElement("button", "fantz-admin-action " + (isBanned ? "is-credit" : "is-danger"), isBanned ? "UNBAN" : "BAN");
-                    action.type = "button";
-                    action.addEventListener("click", async () => {
-                        action.disabled = true;
-                        try {
-                            if (isOwnerMember || isOwnerWifeMember) {
-                                appAlert("Protected accounts cannot be banned.");
-                                action.disabled = false;
-                                return;
-                            }
-                            const banRef = doc(db, "userBans", member.uid);
-                            if (isBanned) {
-                                await updateDoc(banRef, {
-                                    active: false, permanent: false, expiresAt: null,
-                                    issuedBy: auth.currentUser.uid,
-                                    issuedByRole: isOwnerAccount(auth.currentUser) ? "owner" : fantzawyaAdminRole,
-                                    updatedAt: serverTimestamp()
-                                });
-                                await fantzawyaLogAdminActivity({ action: "unban", targetUid: member.uid, targetUsername: username, details: "Member unbanned" });
-                                appAlert("Member unbanned.");
-                            } else {
-                                const reason = prompt("Enter the ban reason:");
-                                if (!reason || !reason.trim()) { action.disabled = false; return; }
-                                const durationInput = prompt("Ban duration in hours. Enter 0 for a permanent ban:", "24");
-                                if (durationInput === null) { action.disabled = false; return; }
-                                const hours = Number(durationInput);
-                                if (!Number.isFinite(hours) || hours < 0 || (hours > 0 && hours > 8760)) {
-                                    appAlert("Enter a valid duration from 0 to 8760 hours.");
-                                    action.disabled = false;
-                                    return;
-                                }
-                                const permanent = hours === 0;
-                                const existing = member.ban;
-                                await setDoc(banRef, {
-                                    uid: member.uid, active: true, permanent,
-                                    expiresAt: permanent ? null : Timestamp.fromDate(new Date(Date.now() + hours * 3600000)),
-                                    reason: reason.trim().slice(0, 500),
-                                    issuedBy: auth.currentUser.uid,
-                                    issuedByRole: isOwnerAccount(auth.currentUser) ? "owner" : fantzawyaAdminRole,
-                                    createdAt: existing?.createdAt || Timestamp.now(),
-                                    updatedAt: serverTimestamp()
-                                });
-                                await fantzawyaLogAdminActivity({ action: "ban", targetUid: member.uid, targetUsername: username, details: permanent ? "Permanent ban" : "Ban for " + hours + " hours" });
-                                appAlert("Member banned.");
-                            }
-                            await fantzawyaOpenAdminPanelRefresh();
-                        } catch (error) {
-                            console.error("Could not update member ban:", error);
-                            appAlert("Could not update ban (" + (error.code || error.message || "error") + ").");
-                            action.disabled = false;
-                        }
-                    });
-                    row.append(action);
-                }
                 memberList.append(row);
             });
         };
@@ -6992,6 +6942,270 @@ async function fantzawyaOpenAdminPanel() {
         membersSection.append(memberSearch, memberList);
         membersSection.hidden = true;
         content.append(membersSection);
+
+        // Dedicated Ban Center: configurable durations, reasons, active-ban review and unban.
+        if (fantzawyaCanAdmin("manage_bans")) {
+            const banSection = fantzawyaAdminElement("section", "fantz-admin-section is-wide fantz-admin-ban-center");
+            banSection.append(
+                fantzawyaAdminElement("h3", "", "🚫 Ban Management"),
+                fantzawyaAdminElement("p", "fantz-admin-description", "Issue a ban with a clear reason and a preset or custom duration. Review active restrictions and lift them whenever needed.")
+            );
+
+            const banForm = fantzawyaAdminElement("div", "fantz-admin-ban-form");
+            const banMemberSelect = document.createElement("select");
+            banMemberSelect.setAttribute("aria-label", "Member to ban");
+            const banMemberPlaceholder = document.createElement("option");
+            banMemberPlaceholder.value = "";
+            banMemberPlaceholder.textContent = "Select a member...";
+            banMemberSelect.append(banMemberPlaceholder);
+
+            const isProtectedBanTarget = member => {
+                const email = String(member.profile.email || member.role?.email || "").trim().toLowerCase();
+                return member.profile.isOwner === true
+                    || email === OWNER_EMAIL
+                    || email === OWNER_WIFE_EMAIL
+                    || member.role?.role === "owner_wife"
+                    || member.uid === auth.currentUser?.uid;
+            };
+            members.filter(member => !isProtectedBanTarget(member)).forEach(member => {
+                const option = document.createElement("option");
+                option.value = member.uid;
+                option.textContent = (member.profile.username || "Unknown member")
+                    + (member.ban?.active === true ? " · CURRENTLY BANNED" : "");
+                banMemberSelect.append(option);
+            });
+
+            const banDurationSelect = document.createElement("select");
+            banDurationSelect.setAttribute("aria-label", "Ban duration");
+            [
+                ["permanent", "Permanent"],
+                ["1h", "1 hour"],
+                ["6h", "6 hours"],
+                ["12h", "12 hours"],
+                ["24h", "24 hours"],
+                ["3d", "3 days"],
+                ["7d", "7 days"],
+                ["30d", "30 days"],
+                ["custom", "Custom duration"]
+            ].forEach(([value, label]) => {
+                const option = document.createElement("option");
+                option.value = value;
+                option.textContent = label;
+                banDurationSelect.append(option);
+            });
+
+            const customDurationWrap = fantzawyaAdminElement("div", "fantz-admin-custom-ban-duration");
+            const customDurationInput = document.createElement("input");
+            customDurationInput.type = "number";
+            customDurationInput.min = "1";
+            customDurationInput.step = "1";
+            customDurationInput.value = "1";
+            customDurationInput.setAttribute("aria-label", "Custom duration amount");
+            const customDurationUnit = document.createElement("select");
+            customDurationUnit.setAttribute("aria-label", "Custom duration unit");
+            [["minutes", "Minutes"], ["hours", "Hours"], ["days", "Days"]].forEach(([value, label]) => {
+                const option = document.createElement("option");
+                option.value = value;
+                option.textContent = label;
+                customDurationUnit.append(option);
+            });
+            customDurationWrap.append(
+                fantzawyaAdminField("Custom amount", customDurationInput),
+                fantzawyaAdminField("Unit", customDurationUnit)
+            );
+            customDurationWrap.hidden = true;
+            banDurationSelect.addEventListener("change", () => {
+                customDurationWrap.hidden = banDurationSelect.value !== "custom";
+            });
+
+            const banReasonInput = document.createElement("textarea");
+            banReasonInput.rows = 3;
+            banReasonInput.maxLength = 500;
+            banReasonInput.placeholder = "Write the reason for this ban...";
+            banReasonInput.setAttribute("aria-label", "Ban reason");
+
+            const banFormFields = fantzawyaAdminElement("div", "fantz-admin-ban-fields");
+            banFormFields.append(
+                fantzawyaAdminField("Member", banMemberSelect),
+                fantzawyaAdminField("Duration", banDurationSelect),
+                customDurationWrap,
+                fantzawyaAdminField("Reason", banReasonInput)
+            );
+
+            const issueBanButton = fantzawyaAdminElement("button", "fantz-admin-action is-danger", "ISSUE BAN");
+            issueBanButton.type = "button";
+            const banStatusMessage = fantzawyaAdminElement("p", "fantz-admin-status");
+            issueBanButton.addEventListener("click", async () => {
+                if (!fantzawyaCanAdmin("manage_bans")) return;
+                const targetUid = banMemberSelect.value;
+                const member = members.find(item => item.uid === targetUid);
+                if (!member || isProtectedBanTarget(member)) {
+                    appAlert("Choose an eligible member. Protected accounts cannot be banned.");
+                    return;
+                }
+                const reason = banReasonInput.value.trim();
+                if (!reason) {
+                    appAlert("Enter a reason for the ban.");
+                    banReasonInput.focus();
+                    return;
+                }
+
+                const choice = banDurationSelect.value;
+                const presets = {
+                    "1h": 60 * 60 * 1000,
+                    "6h": 6 * 60 * 60 * 1000,
+                    "12h": 12 * 60 * 60 * 1000,
+                    "24h": 24 * 60 * 60 * 1000,
+                    "3d": 3 * 24 * 60 * 60 * 1000,
+                    "7d": 7 * 24 * 60 * 60 * 1000,
+                    "30d": 30 * 24 * 60 * 60 * 1000
+                };
+                const permanent = choice === "permanent";
+                let durationMs = presets[choice] || 0;
+                if (choice === "custom") {
+                    const amount = Number(customDurationInput.value);
+                    const unitMs = customDurationUnit.value === "minutes" ? 60 * 1000
+                        : customDurationUnit.value === "hours" ? 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
+                    durationMs = amount * unitMs;
+                    if (!Number.isInteger(amount) || amount < 1 || !Number.isFinite(durationMs)) {
+                        appAlert("Enter a valid custom duration.");
+                        customDurationInput.focus();
+                        return;
+                    }
+                }
+                if (!permanent && (durationMs < 60 * 1000 || durationMs > 365 * 24 * 60 * 60 * 1000)) {
+                    appAlert("Temporary bans must be between 1 minute and 365 days.");
+                    return;
+                }
+
+                const expiresAt = permanent ? null : Timestamp.fromDate(new Date(Date.now() + durationMs));
+                const banRef = doc(db, "userBans", targetUid);
+                const profileRef = doc(db, "publicProfiles", targetUid);
+                const existingBan = member.ban || {};
+                const actor = auth.currentUser;
+                const issuedByRole = isOwnerAccount(actor) ? "owner"
+                    : fantzawyaAdminRole === "owner_wife" ? "owner_wife" : "admin";
+
+                issueBanButton.disabled = true;
+                banStatusMessage.textContent = "Applying ban...";
+                try {
+                    const batch = writeBatch(db);
+                    batch.set(banRef, {
+                        uid: targetUid,
+                        active: true,
+                        permanent,
+                        expiresAt,
+                        reason: reason.slice(0, 500),
+                        issuedBy: actor.uid,
+                        issuedByRole,
+                        createdAt: existingBan.createdAt || Timestamp.now(),
+                        updatedAt: serverTimestamp()
+                    }, { merge: true });
+                    batch.update(profileRef, {
+                        isBanned: true,
+                        banExpiresAt: expiresAt,
+                        banPermanent: permanent,
+                        banReason: reason.slice(0, 500),
+                        updatedAt: serverTimestamp()
+                    });
+                    await batch.commit();
+
+                    await fantzawyaLogAdminActivity({
+                        action: "ban",
+                        targetUid,
+                        targetUsername: member.profile.username || targetUid,
+                        details: (permanent ? "Permanent ban" : "Temporary ban until " + expiresAt.toDate().toLocaleString())
+                            + " · Reason: " + reason
+                    });
+                    appAlert("Ban applied successfully.");
+                    await fantzawyaOpenAdminPanelRefresh();
+                } catch (error) {
+                    console.error("Could not apply member ban:", error);
+                    banStatusMessage.textContent = "Could not apply ban: " + (error.code || error.message || "error");
+                    issueBanButton.disabled = false;
+                    appAlert("Could not apply ban (" + (error.code || error.message || "error") + ").");
+                }
+            });
+
+            banForm.append(banFormFields, issueBanButton, banStatusMessage);
+            banSection.append(banForm);
+
+            const activeBanList = fantzawyaAdminElement("div", "fantz-admin-list fantz-admin-active-bans");
+            const activeBanEntries = members.filter(member => {
+                if (isProtectedBanTarget(member) || !member.ban) return false;
+                const ban = member.ban;
+                const expiry = ban.expiresAt?.toMillis?.() || 0;
+                return ban.active === true && (ban.permanent === true || expiry > Date.now());
+            });
+
+            if (!activeBanEntries.length) {
+                activeBanList.append(fantzawyaAdminElement("p", "fantz-admin-empty", "There are no active bans."));
+            } else {
+                activeBanEntries.sort((a, b) => {
+                    const aExpiry = a.ban.permanent ? Number.MAX_SAFE_INTEGER : (a.ban.expiresAt?.toMillis?.() || 0);
+                    const bExpiry = b.ban.permanent ? Number.MAX_SAFE_INTEGER : (b.ban.expiresAt?.toMillis?.() || 0);
+                    return aExpiry - bExpiry;
+                });
+                activeBanEntries.forEach(member => {
+                    const ban = member.ban;
+                    const expiryMs = ban.expiresAt?.toMillis?.() || 0;
+                    const row = fantzawyaAdminElement("article", "fantz-admin-row fantz-admin-ban-row");
+                    const details = fantzawyaAdminElement("div", "fantz-admin-row-details");
+                    details.append(
+                        fantzawyaAdminElement("strong", "", member.profile.username || "Member"),
+                        fantzawyaAdminElement("small", "", ban.permanent
+                            ? "PERMANENT BAN"
+                            : "UNTIL " + new Date(expiryMs).toLocaleString()),
+                        fantzawyaAdminElement("p", "fantz-admin-ban-reason", "Reason: " + (ban.reason || "No reason recorded."))
+                    );
+                    const unbanButton = fantzawyaAdminElement("button", "fantz-admin-action is-credit", "LIFT BAN");
+                    unbanButton.type = "button";
+                    unbanButton.addEventListener("click", async () => {
+                        if (!fantzawyaCanAdmin("manage_bans")) return;
+                        if (!await appConfirm("Lift the ban for " + (member.profile.username || "this member") + "?")) return;
+                        unbanButton.disabled = true;
+                        try {
+                            const batch = writeBatch(db);
+                            batch.update(doc(db, "userBans", member.uid), {
+                                active: false,
+                                permanent: false,
+                                expiresAt: null,
+                                issuedBy: auth.currentUser.uid,
+                                issuedByRole,
+                                updatedAt: serverTimestamp()
+                            });
+                            batch.update(doc(db, "publicProfiles", member.uid), {
+                                isBanned: false,
+                                banExpiresAt: null,
+                                banPermanent: false,
+                                banReason: "",
+                                updatedAt: serverTimestamp()
+                            });
+                            await batch.commit();
+                            await fantzawyaLogAdminActivity({
+                                action: "unban",
+                                targetUid: member.uid,
+                                targetUsername: member.profile.username || member.uid,
+                                details: "Ban lifted by admin"
+                            });
+                            appAlert("Ban lifted.");
+                            await fantzawyaOpenAdminPanelRefresh();
+                        } catch (error) {
+                            console.error("Could not lift member ban:", error);
+                            appAlert("Could not lift ban (" + (error.code || error.message || "error") + ").");
+                            unbanButton.disabled = false;
+                        }
+                    });
+                    row.append(details, unbanButton);
+                    activeBanList.append(row);
+                });
+            }
+            banSection.append(
+                fantzawyaAdminElement("h4", "", "Active Bans"),
+                activeBanList
+            );
+            content.append(banSection);
+        }
 
         // Study-time tools: write an adjustment record and update the matching public balance atomically.
         const canAddStudyTime = fantzawyaCanAdmin("add_time");
