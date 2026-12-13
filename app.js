@@ -235,17 +235,17 @@ webUpdateNotice.innerHTML = `
   </div>`;
 const webUpdateStyle = document.createElement("style");
 webUpdateStyle.textContent = `
-  #webUpdateAnnouncement{position:fixed;right:18px;bottom:18px;z-index:2147482000;width:min(calc(100% - 36px),430px);font-family:Outfit,system-ui,sans-serif;color:#f4f7f2}
+  #webUpdateAnnouncement{position:fixed;inset:0;z-index:2147482000;display:grid;place-items:center;overflow-y:auto;padding:20px;background:rgba(4,4,7,.82);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);font-family:Outfit,system-ui,sans-serif;color:#f4f7f2;animation:fadeIn .25s ease}
   #webUpdateAnnouncement[hidden]{display:none!important}
-  .web-update-announcement-card{display:flex;align-items:flex-start;gap:13px;padding:16px;border:1px solid rgba(103,232,249,.35);border-radius:17px;background:#111b22;box-shadow:0 16px 48px rgba(0,0,0,.42)}
-  .web-update-announcement-icon{display:grid;place-items:center;width:38px;height:38px;flex:0 0 38px;border-radius:12px;background:rgba(103,232,249,.12);color:#67e8f9;font-size:19px}
-  .web-update-announcement-copy{flex:1;min-width:0}
-  .web-update-announcement-label{display:block;margin-bottom:5px;color:#67e8f9;font-size:9px;font-weight:900;letter-spacing:1.6px}
-  .web-update-announcement-copy strong{display:block;color:#f4f7f2;font-size:14px;font-weight:900}
-  .web-update-announcement-copy p{margin:5px 0;color:#c3ced6;font-size:12px;line-height:1.65;white-space:pre-wrap}
-  .web-update-announcement-copy small{color:#91a0b4;font-size:10px}
-  #webUpdateAnnouncementClose{border:0;background:transparent;color:#aab4aa;font-size:23px;line-height:1;cursor:pointer}
-  @media(max-width:520px){#webUpdateAnnouncement{right:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);width:calc(100% - 20px)}}
+  .web-update-announcement-card{position:relative;display:block;width:min(100%,410px);padding:34px 26px 26px;border:2px solid rgba(103,232,249,.5);border-radius:26px;background:radial-gradient(circle at 50% 0,rgba(103,232,249,.15),transparent 48%),rgba(17,20,29,.98);box-shadow:8px 8px 0 rgba(103,232,249,.55),0 24px 75px rgba(0,0,0,.55);text-align:center;animation:popIn .4s cubic-bezier(.2,.8,.2,1)}
+  .web-update-announcement-icon{display:grid;place-items:center;width:62px;height:62px;margin:0 auto 17px;border:1px solid rgba(103,232,249,.45);border-radius:20px;background:rgba(103,232,249,.13);color:#67e8f9;font-size:30px}
+  .web-update-announcement-copy{min-width:0;padding:0 4px}
+  .web-update-announcement-label{display:block;margin-bottom:8px;color:#67e8f9;font-size:10px;font-weight:900;letter-spacing:1.7px}
+  .web-update-announcement-copy strong{display:block;color:#f4f7f2;font-size:22px;font-weight:900;line-height:1.3}
+  .web-update-announcement-copy p{margin:12px 0;color:#c3ced6;font-size:14px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere}
+  .web-update-announcement-copy small{display:inline-block;margin-top:4px;padding:6px 11px;border:1px solid rgba(103,232,249,.22);border-radius:30px;color:#91dce8;font-size:10px;font-weight:800;letter-spacing:1px}
+  #webUpdateAnnouncementClose{position:absolute;top:12px;right:14px;width:34px;height:34px;border:1px solid rgba(255,255,255,.12);border-radius:10px;background:rgba(255,255,255,.06);color:#aab4aa;font-size:23px;line-height:1;cursor:pointer}
+  @media(max-width:520px){#webUpdateAnnouncement{padding:16px}.web-update-announcement-card{width:min(100%,410px);padding:32px 20px 23px;border-radius:22px}.web-update-announcement-copy strong{font-size:20px}}
 `;
 document.head.appendChild(webUpdateStyle);
 document.body.appendChild(webUpdateNotice);
