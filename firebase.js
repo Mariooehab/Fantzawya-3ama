@@ -1,4 +1,4 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
+import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
 import { getFirestore } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 
@@ -15,3 +15,18 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app);
+
+
+// Separate control-plane Firebase project: maintenance and update announcements only.
+const controlFirebaseConfig = {
+    apiKey: "AIzaSyDP0fFGK3XW3Xc_yLgWh34Y44XbmHyUQk8",
+    authDomain: "fantzawya-control.firebaseapp.com",
+    projectId: "fantzawya-control",
+    storageBucket: "fantzawya-control.firebasestorage.app",
+    messagingSenderId: "22898109401",
+    appId: "1:22898109401:web:69391347cc8d190dfc47c8"
+};
+
+const controlApp = getApps().find(existingApp => existingApp.name === "fantzawya-control")
+    || initializeApp(controlFirebaseConfig, "fantzawya-control");
+export const controlDb = getFirestore(controlApp);
