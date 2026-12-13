@@ -1,0 +1,154 @@
+import { controlAuth, controlDb } from "./firebase.js";
+import {
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signOut
+} from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
+import {
+  doc,
+  getDoc,
+  onSnapshot,
+  setDoc,
+  serverTimestamp
+} from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
+
+const OWNER_EMAIL = "untiban59@gmail.com";
+const settingsRef = doc(controlDb, "appUpdates", "latest");
+const $ = id => document.getElementById(id);
+const loginView = $("loginView");
+const controlView = $("controlView");
+const logoutBtn = $("logoutBtn");
+const loginStatus = $("loginStatus");
+const saveStatus = $("saveStatus");
+const saveBtn = $("saveBtn");
+let stopListening = null;
+let isSaving = false;
+
+function status(node, message, kind = "") {
+  node.textContent = message;
+  node.className = "status " + kind;
+}
+
+function setAuthenticatedView(user) {
+  const allowed = !!user && user.email?.toLowerCase() === OWNER_EMAIL;
+  loginView.classList.toggle("hidden", allowed);
+  controlView.classList.toggle("hidden", !allowed);
+  logoutBtn.classList.toggle("hidden", !allowed);
+  if (!allowed && user) {
+    status(loginStatus, "This account is not authorized for the control center.", "error");
+    signOut(controlAuth).catch(console.error);
+  }
+  if (allowed) startSettingsListener();
+  else {
+    stopListening?.();
+    stopListening = null;
+  }
+}
+
+function setField(id, value) {
+  const node = $(id);
+  if (!node) return;
+  if (node.type === "checkbox") node.checked = value === true;
+  else node.value = value ?? "";
+}
+
+function toLocalDateTime(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 16);
+}
+
+function loadSettings(data = {}) {
+  setField("stop", data.stop);
+  setField("stopTitle", data.stopTitle ?? "Fantzawya 3ama");
+  setField("stopMessage", data.stopMessage ?? "الموقع متوقف مؤقتًا لإجراء تحديثات وتحسينات على النظام.");
+  setField("stopEstimatedTime", data.stopEstimatedTime ?? "قريبًا");
+  setField("scheduledStopAt", toLocalDateTime(data.scheduledStopAt));
+  setField("scheduleNoticeEnabled", data.scheduleNoticeEnabled);
+  setField("scheduleNoticeLeadMinutes", data.scheduleNoticeLeadMinutes ?? 30);
+  setField("scheduleNoticeTitle", data.scheduleNoticeTitle ?? "Upcoming system update");
+  setField("scheduleNoticeMessage", data.scheduleNoticeMessage ?? "Please save your study time before the update.");
+  setField("webActive", data.webActive);
+  setField("webVersion", data.webVersion ?? "1.3");
+  setField("webTitle", data.webTitle ?? "New Website Update");
+  setField("webMessage", data.webMessage ?? "A new update is available.");
+}
+
+function startSettingsListener() {
+  stopListening?.();
+  stopListening = onSnapshot(settingsRef, snapshot => {
+    if (!isSaving) loadSettings(snapshot.exists() ? snapshot.data() : {});
+    status(saveStatus, "Connected · live settings loaded", "ok");
+  }, error => {
+    console.error(error);
+    status(saveStatus, "Cannot read settings: " + error.message, "error");
+  });
+}
+
+$("loginForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = event.submitter;
+  if (button) button.disabled = true;
+  status(loginStatus, "Signing in…");
+  try {
+    const email = $("email").value.trim().toLowerCase();
+    if (email !== OWNER_EMAIL) throw new Error("Only the owner account can sign in here.");
+    await signInWithEmailAndPassword(controlAuth, email, $("password").value);
+    status(loginStatus, "Signed in.", "ok");
+  } catch (error) {
+    status(loginStatus, error.message || "Sign in failed.", "error");
+  } finally {
+    if (button) button.disabled = false;
+  }
+});
+
+logoutBtn.addEventListener("click", () => signOut(controlAuth));
+
+$("settingsForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (controlAuth.currentUser?.email?.toLowerCase() !== OWNER_EMAIL) {
+    status(saveStatus, "Owner authentication required.", "error");
+    return;
+  }
+  const scheduledValue = $("scheduledStopAt").value;
+  const scheduledStopAt = scheduledValue ? new Date(scheduledValue).toISOString() : "";
+  const lead = Number($("scheduleNoticeLeadMinutes").value);
+  if (!Number.isFinite(lead) || lead < 0 || lead > 10080) {
+    status(saveStatus, "Notice lead time must be between 0 and 10080 minutes.", "error");
+    return;
+  }
+  const payload = {
+    stop: $("stop").checked,
+    stopTitle: $("stopTitle").value.trim() || "Fantzawya 3ama",
+    stopMessage: $("stopMessage").value.trim() || "الموقع متوقف مؤقتًا لإجراء تحديثات وتحسينات على النظام.",
+    stopEstimatedTime: $("stopEstimatedTime").value.trim(),
+    scheduledStopAt,
+    scheduleNoticeEnabled: $("scheduleNoticeEnabled").checked,
+    scheduleNoticeLeadMinutes: lead,
+    scheduleNoticeTitle: $("scheduleNoticeTitle").value.trim() || "Upcoming system update",
+    scheduleNoticeMessage: $("scheduleNoticeMessage").value.trim(),
+    webActive: $("webActive").checked,
+    webVersion: $("webVersion").value.trim(),
+    webTitle: $("webTitle").value.trim(),
+    webMessage: $("webMessage").value.trim(),
+    updatedAt: serverTimestamp(),
+    updatedBy: OWNER_EMAIL
+  };
+  saveBtn.disabled = true;
+  isSaving = true;
+  status(saveStatus, "Saving to Fantzawya Control…");
+  try {
+    await setDoc(settingsRef, payload, { merge: true });
+    status(saveStatus, "Saved successfully · website listener will receive the changes.", "ok");
+  } catch (error) {
+    console.error(error);
+    status(saveStatus, "Save failed: " + error.message, "error");
+  } finally {
+    isSaving = false;
+    saveBtn.disabled = false;
+  }
+});
+
+onAuthStateChanged(controlAuth, setAuthenticatedView);
