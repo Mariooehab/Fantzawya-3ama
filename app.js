@@ -285,6 +285,7 @@ if (window.Capacitor?.isNativePlatform?.()) {
     maintenanceNotice.hidden = true;
 } else {
     startMaintenanceModeListener();
+    startWebUpdateListener();
 }
 
 
