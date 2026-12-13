@@ -217,14 +217,12 @@ document.getElementById("maintenanceModeRetry")?.addEventListener("click", () =>
     if (button) window.setTimeout(() => { button.textContent = "CHECK AGAIN"; }, 1200);
 });
 
-// Local development and Android are not affected by the website maintenance gate.
-if (window.Capacitor?.isNativePlatform?.()) {
-    maintenanceOverlay.hidden = true;
-    maintenanceNotice.hidden = true;
-} else {
-    // Listen on localhost too: show announcement there, but never block local development.
-    startMaintenanceModeListener();
-}
+// TEMPORARY PUBLIC ACCESS: bypass the Firebase maintenance gate while Firebase quota is exhausted.
+// This keeps the website accessible without reading appUpdates from Firestore.
+maintenanceOverlay.hidden = true;
+maintenanceNotice.hidden = true;
+maintenanceModeActive = false;
+if (maintenanceScheduleTimer) window.clearTimeout(maintenanceScheduleTimer);
 
 
 /* PAGE NAVIGATION */
