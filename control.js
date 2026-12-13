@@ -14,7 +14,9 @@ import {
 
 const ALLOWED_EMAILS = new Set([
   "untiban59@gmail.com",
-  "kero1902cb4@gmail.com"
+  "kero1902cb4@gmail.com",
+  "7ooda0609@gmail.com",
+  "keroayman3166@gmail.com"
 ]);
 const settingsRef = doc(controlDb, "appUpdates", "latest");
 const $ = id => document.getElementById(id);
