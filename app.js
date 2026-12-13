@@ -145,7 +145,9 @@ function renderMaintenanceMode(update = {}) {
     const leadMinutes = Math.max(0, Number(update.scheduleNoticeLeadMinutes ?? 30) || 0);
     const noticeStartsAt = scheduledStop - leadMinutes * 60 * 1000;
     const hasSchedule = Number.isFinite(scheduledStop);
-    const scheduleReached = hasSchedule && now >= scheduledStop;
+    // A scheduled stop is active only while its schedule switch is enabled.
+    // This prevents an old/past scheduled date from keeping the whole website locked after maintenance is turned off.
+    const scheduleReached = update.scheduleNoticeEnabled === true && hasSchedule && now >= scheduledStop;
     const manuallyStopped = update.stop === true;
     const shouldStop = manuallyStopped || scheduleReached;
 
