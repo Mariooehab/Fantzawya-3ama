@@ -217,6 +217,68 @@ document.getElementById("maintenanceModeRetry")?.addEventListener("click", () =>
     if (button) window.setTimeout(() => { button.textContent = "CHECK AGAIN"; }, 1200);
 });
 
+// Website update announcement from the separate control database (web only).
+const webUpdateNotice = document.createElement("aside");
+webUpdateNotice.id = "webUpdateAnnouncement";
+webUpdateNotice.hidden = true;
+webUpdateNotice.setAttribute("role", "status");
+webUpdateNotice.innerHTML = `
+  <div class="web-update-announcement-card">
+    <div class="web-update-announcement-icon">✨</div>
+    <div class="web-update-announcement-copy">
+      <span class="web-update-announcement-label">WEBSITE UPDATE</span>
+      <strong id="webUpdateAnnouncementTitle">New Website Update</strong>
+      <p id="webUpdateAnnouncementMessage"></p>
+      <small id="webUpdateAnnouncementVersion"></small>
+    </div>
+    <button id="webUpdateAnnouncementClose" type="button" aria-label="Dismiss update announcement">×</button>
+  </div>`;
+const webUpdateStyle = document.createElement("style");
+webUpdateStyle.textContent = `
+  #webUpdateAnnouncement{position:fixed;right:18px;bottom:18px;z-index:2147482000;width:min(calc(100% - 36px),430px);font-family:Outfit,system-ui,sans-serif;color:#f4f7f2}
+  #webUpdateAnnouncement[hidden]{display:none!important}
+  .web-update-announcement-card{display:flex;align-items:flex-start;gap:13px;padding:16px;border:1px solid rgba(103,232,249,.35);border-radius:17px;background:#111b22;box-shadow:0 16px 48px rgba(0,0,0,.42)}
+  .web-update-announcement-icon{display:grid;place-items:center;width:38px;height:38px;flex:0 0 38px;border-radius:12px;background:rgba(103,232,249,.12);color:#67e8f9;font-size:19px}
+  .web-update-announcement-copy{flex:1;min-width:0}
+  .web-update-announcement-label{display:block;margin-bottom:5px;color:#67e8f9;font-size:9px;font-weight:900;letter-spacing:1.6px}
+  .web-update-announcement-copy strong{display:block;color:#f4f7f2;font-size:14px;font-weight:900}
+  .web-update-announcement-copy p{margin:5px 0;color:#c3ced6;font-size:12px;line-height:1.65;white-space:pre-wrap}
+  .web-update-announcement-copy small{color:#91a0b4;font-size:10px}
+  #webUpdateAnnouncementClose{border:0;background:transparent;color:#aab4aa;font-size:23px;line-height:1;cursor:pointer}
+  @media(max-width:520px){#webUpdateAnnouncement{right:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);width:calc(100% - 20px)}}
+`;
+document.head.appendChild(webUpdateStyle);
+document.body.appendChild(webUpdateNotice);
+let webUpdateUnsubscribe = null;
+let dismissedWebUpdateVersion = "";
+try { dismissedWebUpdateVersion = localStorage.getItem("fantzawyaDismissedWebUpdate") || ""; } catch {}
+function renderWebUpdateAnnouncement(data = {}) {
+    const enabled = data.webActive === true && !window.Capacitor?.isNativePlatform?.();
+    const version = String(data.webVersion || "").trim();
+    const alreadyDismissed = version && dismissedWebUpdateVersion === version;
+    webUpdateNotice.hidden = !enabled || !!alreadyDismissed;
+    const title = document.getElementById("webUpdateAnnouncementTitle");
+    const messageText = document.getElementById("webUpdateAnnouncementMessage");
+    const versionText = document.getElementById("webUpdateAnnouncementVersion");
+    if (title) title.textContent = String(data.webTitle || "New Website Update");
+    if (messageText) messageText.textContent = String(data.webMessage || "A new update is available.");
+    if (versionText) versionText.textContent = version ? "VERSION " + version : "";
+}
+document.getElementById("webUpdateAnnouncementClose")?.addEventListener("click", () => {
+    dismissedWebUpdateVersion = String(latestWebUpdateVersion || "");
+    try { localStorage.setItem("fantzawyaDismissedWebUpdate", dismissedWebUpdateVersion); } catch {}
+    webUpdateNotice.hidden = true;
+});
+let latestWebUpdateVersion = "";
+function startWebUpdateListener() {
+    webUpdateUnsubscribe?.();
+    webUpdateUnsubscribe = onSnapshot(doc(controlDb, "appUpdates", "latest"), snapshot => {
+        const data = snapshot.exists() ? snapshot.data() : {};
+        latestWebUpdateVersion = String(data.webVersion || "").trim();
+        renderWebUpdateAnnouncement(data);
+    }, error => console.error("Website update announcement could not be loaded:", error));
+}
+
 // Maintenance and scheduled notices are controlled by the separate Fantzawya Control project.
 if (window.Capacitor?.isNativePlatform?.()) {
     maintenanceOverlay.hidden = true;
