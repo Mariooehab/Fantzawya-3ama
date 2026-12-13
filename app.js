@@ -145,11 +145,10 @@ function renderMaintenanceMode(update = {}) {
     const leadMinutes = Math.max(0, Number(update.scheduleNoticeLeadMinutes ?? 30) || 0);
     const noticeStartsAt = scheduledStop - leadMinutes * 60 * 1000;
     const hasSchedule = Number.isFinite(scheduledStop);
-    // A scheduled stop is active only while its schedule switch is enabled.
-    // This prevents an old/past scheduled date from keeping the whole website locked after maintenance is turned off.
-    const scheduleReached = update.scheduleNoticeEnabled === true && hasSchedule && now >= scheduledStop;
+    // Scheduled notices are informational only. Only the dedicated manual
+    // maintenance switch (stop) is allowed to block website access.
     const manuallyStopped = update.stop === true;
-    const shouldStop = manuallyStopped || scheduleReached;
+    const shouldStop = manuallyStopped;
 
     const title = document.getElementById("maintenanceModeTitle");
     const messageText = document.getElementById("maintenanceModeMessage");
@@ -182,9 +181,9 @@ function renderMaintenanceMode(update = {}) {
     }
 
     if (maintenanceScheduleTimer) window.clearTimeout(maintenanceScheduleTimer);
-    const nextTransition = noticeEnabled && hasSchedule && now < noticeStartsAt
-        ? noticeStartsAt
-        : hasSchedule && now < scheduledStop ? scheduledStop : null;
+    const nextTransition = noticeEnabled && hasSchedule
+        ? (now < noticeStartsAt ? noticeStartsAt : (now < scheduledStop ? scheduledStop : null))
+        : null;
     if (nextTransition && !isLocalDevelopment) {
         maintenanceScheduleTimer = window.setTimeout(() => renderMaintenanceMode(latestMaintenanceUpdate), Math.min(nextTransition - now + 50, 2147483000));
     }
@@ -237,17 +236,17 @@ webUpdateNotice.innerHTML = `
   </div>`;
 const webUpdateStyle = document.createElement("style");
 webUpdateStyle.textContent = `
-  #webUpdateAnnouncement{position:fixed;inset:0;z-index:2147482000;display:grid;place-items:center;overflow-y:auto;padding:20px;background:rgba(4,4,7,.82);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);font-family:Outfit,system-ui,sans-serif;color:#f4f7f2;animation:fadeIn .25s ease}
+  #webUpdateAnnouncement{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:2147482000;width:min(calc(100% - 24px),560px);padding:0;background:transparent;font-family:Outfit,system-ui,sans-serif;color:#f4f7f2;pointer-events:none;animation:fadeIn .25s ease}
   #webUpdateAnnouncement[hidden]{display:none!important}
-  .web-update-announcement-card{position:relative;display:block;width:min(100%,410px);padding:34px 26px 26px;border:2px solid rgba(103,232,249,.5);border-radius:26px;background:radial-gradient(circle at 50% 0,rgba(103,232,249,.15),transparent 48%),rgba(17,20,29,.98);box-shadow:8px 8px 0 rgba(103,232,249,.55),0 24px 75px rgba(0,0,0,.55);text-align:center;animation:popIn .4s cubic-bezier(.2,.8,.2,1)}
-  .web-update-announcement-icon{display:grid;place-items:center;width:62px;height:62px;margin:0 auto 17px;border:1px solid rgba(103,232,249,.45);border-radius:20px;background:rgba(103,232,249,.13);color:#67e8f9;font-size:30px}
-  .web-update-announcement-copy{min-width:0;padding:0 4px}
-  .web-update-announcement-label{display:block;margin-bottom:8px;color:#67e8f9;font-size:10px;font-weight:900;letter-spacing:1.7px}
-  .web-update-announcement-copy strong{display:block;color:#f4f7f2;font-size:22px;font-weight:900;line-height:1.3}
-  .web-update-announcement-copy p{margin:12px 0;color:#c3ced6;font-size:14px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere}
-  .web-update-announcement-copy small{display:inline-block;margin-top:4px;padding:6px 11px;border:1px solid rgba(103,232,249,.22);border-radius:30px;color:#91dce8;font-size:10px;font-weight:800;letter-spacing:1px}
-  #webUpdateAnnouncementClose{position:absolute;top:12px;right:14px;width:34px;height:34px;border:1px solid rgba(255,255,255,.12);border-radius:10px;background:rgba(255,255,255,.06);color:#aab4aa;font-size:23px;line-height:1;cursor:pointer}
-  @media(max-width:520px){#webUpdateAnnouncement{padding:16px}.web-update-announcement-card{width:min(100%,410px);padding:32px 20px 23px;border-radius:22px}.web-update-announcement-copy strong{font-size:20px}}
+  .web-update-announcement-card{position:relative;display:flex;align-items:flex-start;gap:14px;width:100%;padding:18px 54px 18px 18px;border:1px solid rgba(103,232,249,.5);border-radius:18px;background:linear-gradient(145deg,rgba(20,31,42,.98),rgba(17,20,29,.98));box-shadow:0 14px 38px rgba(0,0,0,.35);text-align:left;pointer-events:auto;animation:popIn .3s ease}
+  .web-update-announcement-icon{display:grid;place-items:center;flex:none;width:42px;height:42px;border:1px solid rgba(103,232,249,.45);border-radius:13px;background:rgba(103,232,249,.13);color:#67e8f9;font-size:22px}
+  .web-update-announcement-copy{min-width:0;padding:0}
+  .web-update-announcement-label{display:block;margin-bottom:4px;color:#67e8f9;font-size:9px;font-weight:900;letter-spacing:1.5px}
+  .web-update-announcement-copy strong{display:block;color:#f4f7f2;font-size:16px;font-weight:900;line-height:1.3}
+  .web-update-announcement-copy p{margin:6px 0;color:#c3ced6;font-size:12px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+  .web-update-announcement-copy small{display:inline-block;margin-top:3px;color:#91dce8;font-size:9px;font-weight:800;letter-spacing:1px}
+  #webUpdateAnnouncementClose{position:absolute;top:10px;right:10px;width:30px;height:30px;border:1px solid rgba(255,255,255,.12);border-radius:9px;background:rgba(255,255,255,.06);color:#aab4aa;font-size:21px;line-height:1;cursor:pointer}
+  @media(max-width:520px){#webUpdateAnnouncement{top:10px}.web-update-announcement-card{gap:10px;padding:15px 48px 15px 13px}.web-update-announcement-icon{width:36px;height:36px;font-size:19px}.web-update-announcement-copy strong{font-size:14px}}
 `;
 document.head.appendChild(webUpdateStyle);
 document.body.appendChild(webUpdateNotice);
