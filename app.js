@@ -476,7 +476,10 @@ async function checkForAppUpdateAnnouncement(user) {
         const update = updateSnapshot.data();
         // Keep browser announcements separate from Android app update notices.
         const isMobileApp = Boolean(window.Capacitor?.isNativePlatform?.());
-        const platform = isMobileApp ? "mobile" : "web";
+        // Website announcements are handled by the centered control-panel modal above.
+        // Keep this legacy popup for the Android app only to prevent duplicate web messages.
+        if (!isMobileApp) return;
+        const platform = "mobile";
         const active = update[platform + "Active"] === true;
         const version = String(update[platform + "Version"] || "").trim();
         if (!active || !version) return;
