@@ -250,26 +250,34 @@ webUpdateStyle.textContent = `
 document.head.appendChild(webUpdateStyle);
 document.body.appendChild(webUpdateNotice);
 let webUpdateUnsubscribe = null;
-let dismissedWebUpdateVersion = "";
-try { dismissedWebUpdateVersion = localStorage.getItem("fantzawyaDismissedWebUpdate") || ""; } catch {}
+let dismissedWebUpdateKey = "";
+let latestWebUpdateKey = "";
+try { dismissedWebUpdateKey = localStorage.getItem("fantzawyaDismissedWebUpdate") || ""; } catch {}
+function getWebUpdateKey(data = {}) {
+    const version = String(data.webVersion || "").trim();
+    if (version) return "version:" + version;
+    // A fallback key ensures the close button still works if no version was entered.
+    return "content:" + String(data.webTitle || "New Website Update").trim()
+        + "|" + String(data.webMessage || "A new update is available.").trim();
+}
 function renderWebUpdateAnnouncement(data = {}) {
     const enabled = data.webActive === true && !window.Capacitor?.isNativePlatform?.();
-    const version = String(data.webVersion || "").trim();
-    const alreadyDismissed = version && dismissedWebUpdateVersion === version;
-    webUpdateNotice.hidden = !enabled || !!alreadyDismissed;
+    latestWebUpdateKey = getWebUpdateKey(data);
+    const alreadyDismissed = latestWebUpdateKey === dismissedWebUpdateKey;
+    webUpdateNotice.hidden = !enabled || alreadyDismissed;
     const title = document.getElementById("webUpdateAnnouncementTitle");
     const messageText = document.getElementById("webUpdateAnnouncementMessage");
     const versionText = document.getElementById("webUpdateAnnouncementVersion");
+    const version = String(data.webVersion || "").trim();
     if (title) title.textContent = String(data.webTitle || "New Website Update");
     if (messageText) messageText.textContent = String(data.webMessage || "A new update is available.");
     if (versionText) versionText.textContent = version ? "VERSION " + version : "";
 }
 document.getElementById("webUpdateAnnouncementClose")?.addEventListener("click", () => {
-    dismissedWebUpdateVersion = String(latestWebUpdateVersion || "");
-    try { localStorage.setItem("fantzawyaDismissedWebUpdate", dismissedWebUpdateVersion); } catch {}
+    dismissedWebUpdateKey = latestWebUpdateKey;
+    try { localStorage.setItem("fantzawyaDismissedWebUpdate", dismissedWebUpdateKey); } catch {}
     webUpdateNotice.hidden = true;
 });
-let latestWebUpdateVersion = "";
 function startWebUpdateListener() {
     webUpdateUnsubscribe?.();
     webUpdateUnsubscribe = onSnapshot(doc(controlDb, "appUpdates", "latest"), snapshot => {
