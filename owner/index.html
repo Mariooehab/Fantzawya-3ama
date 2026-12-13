@@ -188,5 +188,44 @@
       await loadRequests();
     });
   </script>
+
+<script>
+(() => {
+  const style = document.createElement("style");
+  style.textContent = `
+    .password-visibility-wrap{position:relative!important;display:block!important;width:100%!important}
+    .password-visibility-wrap input[type="password"],
+    .password-visibility-wrap input[type="text"]{width:100%;box-sizing:border-box;padding-right:48px!important}
+    .password-visibility-toggle{position:absolute;right:10px;top:50%;transform:translateY(-50%);width:32px;height:32px;display:grid;place-items:center;border:0;border-radius:8px;background:transparent;color:inherit;opacity:.72;cursor:pointer;padding:0;z-index:2}
+    .password-visibility-toggle:hover{opacity:1;background:rgba(127,127,127,.12)}
+    .password-visibility-toggle svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  `;
+  document.head.appendChild(style);
+  document.querySelectorAll('input[type="password"]').forEach(input => {
+    if (input.parentElement?.classList.contains("password-visibility-wrap")) return;
+    const wrapper = document.createElement("span");
+    wrapper.className = "password-visibility-wrap";
+    input.parentNode.insertBefore(wrapper, input);
+    wrapper.appendChild(input);
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "password-visibility-toggle";
+    toggle.setAttribute("aria-label", "Show password");
+    toggle.setAttribute("aria-pressed", "false");
+    const eye = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+    const hiddenEye = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a16 16 0 0 1-3.1 3.8M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7a10 10 0 0 0 4-.8"/></svg>';
+    toggle.innerHTML = eye;
+    toggle.addEventListener("click", () => {
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      toggle.innerHTML = show ? hiddenEye : eye;
+      toggle.setAttribute("aria-label", show ? "Hide password" : "Show password");
+      toggle.setAttribute("aria-pressed", String(show));
+    });
+    wrapper.appendChild(toggle);
+  });
+})();
+</script>
+
 </body>
 </html>
