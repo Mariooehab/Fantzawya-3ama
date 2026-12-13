@@ -407,7 +407,7 @@ async function checkForAppUpdateAnnouncement(user) {
     if (!user || auth.currentUser?.uid !== user.uid) return;
 
     try {
-        const updateSnapshot = await getDoc(doc(db, "appUpdates", "latest"));
+        const updateSnapshot = await getDoc(doc(controlDb, "appUpdates", "latest"));
         if (!updateSnapshot.exists() || auth.currentUser?.uid !== user.uid) return;
 
         const update = updateSnapshot.data();
