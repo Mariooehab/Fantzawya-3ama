@@ -1,4 +1,4 @@
-import { auth, db } from "./firebase.js";
+import { auth, db, controlDb } from "./firebase.js";
 import { initBacklog } from "./backlog.js";
 
 const backlogController = initBacklog(auth, db);
@@ -196,7 +196,7 @@ document.getElementById("maintenanceNoticeClose")?.addEventListener("click", () 
 function startMaintenanceModeListener() {
     maintenanceModeUnsubscribe?.();
     maintenanceModeUnsubscribe = onSnapshot(
-        doc(db, "appUpdates", "latest"),
+        doc(controlDb, "appUpdates", "latest"),
         snapshot => renderMaintenanceMode(snapshot.exists() ? snapshot.data() : {}),
         error => {
             console.error("Maintenance mode status could not be verified:", error);
@@ -217,12 +217,13 @@ document.getElementById("maintenanceModeRetry")?.addEventListener("click", () =>
     if (button) window.setTimeout(() => { button.textContent = "CHECK AGAIN"; }, 1200);
 });
 
-// TEMPORARY PUBLIC ACCESS: bypass the Firebase maintenance gate while Firebase quota is exhausted.
-// This keeps the website accessible without reading appUpdates from Firestore.
-maintenanceOverlay.hidden = true;
-maintenanceNotice.hidden = true;
-maintenanceModeActive = false;
-if (maintenanceScheduleTimer) window.clearTimeout(maintenanceScheduleTimer);
+// Maintenance and scheduled notices are controlled by the separate Fantzawya Control project.
+if (window.Capacitor?.isNativePlatform?.()) {
+    maintenanceOverlay.hidden = true;
+    maintenanceNotice.hidden = true;
+} else {
+    startMaintenanceModeListener();
+}
 
 
 /* PAGE NAVIGATION */
