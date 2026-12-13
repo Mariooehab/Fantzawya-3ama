@@ -12,7 +12,10 @@ import {
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 
-const OWNER_EMAIL = "untiban59@gmail.com";
+const ALLOWED_EMAILS = new Set([
+  "untiban59@gmail.com",
+  "kero1902cb4@gmail.com"
+]);
 const settingsRef = doc(controlDb, "appUpdates", "latest");
 const $ = id => document.getElementById(id);
 const loginView = $("loginView");
@@ -24,13 +27,17 @@ const saveBtn = $("saveBtn");
 let stopListening = null;
 let isSaving = false;
 
+function isAuthorized(user) {
+  return !!user?.email && ALLOWED_EMAILS.has(user.email.toLowerCase());
+}
+
 function status(node, message, kind = "") {
   node.textContent = message;
   node.className = "status " + kind;
 }
 
 function setAuthenticatedView(user) {
-  const allowed = !!user && user.email?.toLowerCase() === OWNER_EMAIL;
+  const allowed = isAuthorized(user);
   loginView.classList.toggle("hidden", allowed);
   controlView.classList.toggle("hidden", !allowed);
   logoutBtn.classList.toggle("hidden", !allowed);
@@ -94,7 +101,7 @@ $("loginForm").addEventListener("submit", async event => {
   status(loginStatus, "Signing in…");
   try {
     const email = $("email").value.trim().toLowerCase();
-    if (email !== OWNER_EMAIL) throw new Error("Only the owner account can sign in here.");
+    if (!ALLOWED_EMAILS.has(email)) throw new Error("This account is not authorized for the control center.");
     await signInWithEmailAndPassword(controlAuth, email, $("password").value);
     status(loginStatus, "Signed in.", "ok");
   } catch (error) {
@@ -108,8 +115,8 @@ logoutBtn.addEventListener("click", () => signOut(controlAuth));
 
 $("settingsForm").addEventListener("submit", async event => {
   event.preventDefault();
-  if (controlAuth.currentUser?.email?.toLowerCase() !== OWNER_EMAIL) {
-    status(saveStatus, "Owner authentication required.", "error");
+  if (!isAuthorized(controlAuth.currentUser)) {
+    status(saveStatus, "Authorized account required.", "error");
     return;
   }
   const scheduledValue = $("scheduledStopAt").value;
@@ -134,7 +141,7 @@ $("settingsForm").addEventListener("submit", async event => {
     webTitle: $("webTitle").value.trim(),
     webMessage: $("webMessage").value.trim(),
     updatedAt: serverTimestamp(),
-    updatedBy: OWNER_EMAIL
+    updatedBy: controlAuth.currentUser.email
   };
   saveBtn.disabled = true;
   isSaving = true;
