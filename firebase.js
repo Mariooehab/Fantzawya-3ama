@@ -29,4 +29,5 @@ const controlFirebaseConfig = {
 
 const controlApp = getApps().find(existingApp => existingApp.name === "fantzawya-control")
     || initializeApp(controlFirebaseConfig, "fantzawya-control");
+export const controlAuth = getAuth(controlApp);
 export const controlDb = getFirestore(controlApp);
