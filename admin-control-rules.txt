@@ -1,0 +1,86 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthorized() {
+      return request.auth != null
+        && request.auth.token.email in [
+          "untiban59@gmail.com",
+          "kero1902cb4@gmail.com",
+          "7ooda0609@gmail.com",
+          "keroayman3166@gmail.com"
+        ];
+    }
+
+    match /appUpdates/latest {
+      allow read: if true;
+      allow create, update, delete: if isAuthorized();
+    }
+
+    // Each authorized operator owns and edits only their own identity.
+    match /adminProfiles/{uid} {
+      allow read: if isAuthorized();
+      allow create, update: if isAuthorized()
+        && request.auth.uid == uid
+        && request.resource.data.uid == uid
+        && request.resource.data.keys().hasOnly([
+          'uid','email','username','displayName','avatarUrl','bio',
+          'roleLabel','createdAt','updatedAt'
+        ])
+        && request.resource.data.username is string
+        && request.resource.data.username.matches('^[a-z0-9_]{3,24}$')
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() >= 1
+        && request.resource.data.displayName.size() <= 40
+        && request.resource.data.avatarUrl is string
+        && request.resource.data.avatarUrl.size() <= 500
+        && request.resource.data.bio is string
+        && request.resource.data.bio.size() <= 240;
+      allow delete: if false;
+    }
+
+    // Username reservation index; only the owning account can reserve/release its own key.
+    match /adminUsernameIndex/{username} {
+      allow read: if isAuthorized();
+      allow create: if isAuthorized()
+        && request.resource.data.keys().hasOnly(['uid','username','updatedAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.username == username;
+      allow update: if isAuthorized()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.username == username;
+      allow delete: if isAuthorized() && resource.data.uid == request.auth.uid;
+    }
+
+    // Shared private chat for the four control accounts.
+    match /adminChatMessages/{messageId} {
+      allow read: if isAuthorized();
+      allow create: if isAuthorized()
+        && request.resource.data.keys().hasOnly([
+          'senderUid','senderUsername','senderDisplayName','text','createdAt'
+        ])
+        && request.resource.data.senderUid == request.auth.uid
+        && request.resource.data.senderUsername is string
+        && request.resource.data.senderDisplayName is string
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 1500
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Audit feed is append-only. Activity writers can only attribute actions to themselves.
+    match /controlActivity/{activityId} {
+      allow read: if isAuthorized();
+      allow create: if isAuthorized()
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.actorUsername is string
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
