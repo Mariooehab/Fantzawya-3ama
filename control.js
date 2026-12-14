@@ -78,7 +78,16 @@ function toLocalDateTime(value) {
   return local.toISOString().slice(0, 16);
 }
 
+let lastLoadedSettings = {};
+
 function loadSettings(data = {}) {
+  lastLoadedSettings = {
+    webActive: data.webActive === true,
+    webVersion: String(data.webVersion || "").trim(),
+    webTitle: String(data.webTitle || "").trim(),
+    webMessage: String(data.webMessage || "").trim(),
+    webAnnouncementId: String(data.webAnnouncementId || "").trim()
+  };
   setField("stop", data.stop);
   setField("stopTitle", data.stopTitle ?? "Fantzawya 3ama");
   setField("stopMessage", data.stopMessage ?? "الموقع متوقف مؤقتًا لإجراء تحديثات وتحسينات على النظام.");
@@ -163,6 +172,19 @@ $("settingsForm").addEventListener("submit", async event => {
     status(saveStatus, "Notice lead time must be between 0 and 10080 minutes.", "error");
     return;
   }
+  const webSettings = {
+    webActive: $("webActive").checked,
+    webVersion: $("webVersion").value.trim(),
+    webTitle: $("webTitle").value.trim(),
+    webMessage: $("webMessage").value.trim()
+  };
+  const webAnnouncementChanged =
+    webSettings.webActive !== lastLoadedSettings.webActive ||
+    webSettings.webVersion !== lastLoadedSettings.webVersion ||
+    webSettings.webTitle !== lastLoadedSettings.webTitle ||
+    webSettings.webMessage !== lastLoadedSettings.webMessage ||
+    !lastLoadedSettings.webAnnouncementId;
+
   const payload = {
     stop: $("stop").checked,
     stopTitle: $("stopTitle").value.trim() || "Fantzawya 3ama",
@@ -173,10 +195,10 @@ $("settingsForm").addEventListener("submit", async event => {
     scheduleNoticeLeadMinutes: lead,
     scheduleNoticeTitle: $("scheduleNoticeTitle").value.trim() || "Upcoming system update",
     scheduleNoticeMessage: $("scheduleNoticeMessage").value.trim(),
-    webActive: $("webActive").checked,
-    webVersion: $("webVersion").value.trim(),
-    webTitle: $("webTitle").value.trim(),
-    webMessage: $("webMessage").value.trim(),
+    ...webSettings,
+    webAnnouncementId: webAnnouncementChanged
+      ? "web-" + Date.now().toString(36)
+      : lastLoadedSettings.webAnnouncementId,
     updatedAt: serverTimestamp(),
     updatedBy: controlAuth.currentUser.email
   };
@@ -185,6 +207,7 @@ $("settingsForm").addEventListener("submit", async event => {
   status(saveStatus, "Saving to Fantzawya Control…");
   try {
     await setDoc(settingsRef, payload, { merge: true });
+    loadSettings(payload);
     status(saveStatus, "Saved successfully · website listener will receive the changes.", "ok");
   } catch (error) {
     console.error(error);
