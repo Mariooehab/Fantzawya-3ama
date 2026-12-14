@@ -32,11 +32,9 @@ service cloud.firestore {
 
     function isFantzawyaOwnerWife() {
       return signedIn()
-        && request.auth.token.email.lower() == 'jroro1681@gmail.com'
         && exists(/databases/$(database)/documents/adminRoles/$(request.auth.uid))
         && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.active == true
-        && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.role == 'owner_wife'
-        && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.email == 'jroro1681@gmail.com';
+        && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.role == 'owner_wife';
     }
 
     function isFantzawyaOwnerOrWife() {
@@ -1601,9 +1599,7 @@ service cloud.firestore {
         && (
           (request.resource.data.role == 'admin' && canManageAdminRoles())
           || (request.resource.data.role == 'custom_admin' && isFantzawyaAdmin())
-          || (request.resource.data.role == 'owner_wife' && isFantzawyaOwner()
-            && request.resource.data.email == 'jroro1681@gmail.com'
-            && get(/databases/$(database)/documents/users/$(userId)).data.email == 'jroro1681@gmail.com')
+          || (request.resource.data.role == 'owner_wife' && isFantzawyaOwner())
         )
         && request.resource.data.active is bool
         && request.resource.data.createdAt is timestamp
@@ -1632,7 +1628,7 @@ service cloud.firestore {
         && userId != request.auth.uid
         && exists(/databases/$(database)/documents/users/$(userId))
         && get(/databases/$(database)/documents/users/$(userId)).data.email.lower() != 'untiban59@gmail.com'
-        && get(/databases/$(database)/documents/users/$(userId)).data.email.lower() != 'jroro1681@gmail.com'
+        && !isFantzawyaOwnerWife()
         && request.resource.data.keys().hasOnly([
           'uid', 'active', 'permanent', 'expiresAt', 'reason',
           'issuedBy', 'issuedByRole', 'createdAt', 'updatedAt'
