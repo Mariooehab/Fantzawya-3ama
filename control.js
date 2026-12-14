@@ -12,6 +12,13 @@ import {
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 
+const CONTROL_LOGIN_USERS = {
+  marioohex: "untiban59@gmail.com",
+  kerohanna: "kero1902cb4@gmail.com",
+  "7ouda": "7ooda0609@gmail.com",
+  forera: "keroayman3166@gmail.com"
+};
+
 const OWNER_EMAIL = "untiban59@gmail.com";
 let currentAdminRole = null;
 let adminModuleStarted = false;
@@ -117,7 +124,9 @@ $("loginForm").addEventListener("submit", async event => {
   if (button) button.disabled = true;
   status(loginStatus, "Signing in…");
   try {
-    const email = $("email").value.trim().toLowerCase();
+    const username = $("email").value.trim().replace(/^@/, "").toLowerCase();
+    const email = CONTROL_LOGIN_USERS[username];
+    if (!email) throw new Error("Unknown username. Check your Control Center username.");
     const password = $("password").value;
     const controlPassword = $("controlPassword").value;
     // Each Firebase project uses its own independent password.
