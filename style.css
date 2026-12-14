@@ -7772,3 +7772,14 @@ body.whatsapp-channel-open {
         border-radius: 22px;
     }
 }
+
+/* Private inbox */
+.private-inbox-panel{margin:0 0 22px}.private-inbox-list{display:grid;gap:12px}
+.private-message-card{padding:15px 17px;border:1px solid var(--line2,#29364b);border-radius:14px;background:var(--panel-bg,#0c1421)}
+.private-message-card.is-unread{border-color:#6d8cff88;box-shadow:inset 3px 0 #7895ff}
+.private-message-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.private-message-heading strong{color:var(--text,#fff);font-size:15px}.private-message-heading span{font-size:10px;font-weight:800;letter-spacing:.12em;color:var(--accent,#8ca5ff)}
+.private-message-card p{margin:10px 0;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text,#fff);line-height:1.65}
+.private-message-card small{display:block;color:var(--muted,#9ba8ba);font-size:11px}.private-message-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.private-message-actions button{border:1px solid var(--line2,#29364b);border-radius:9px;padding:8px 12px;background:#172338;color:var(--text,#fff);cursor:pointer}
+.private-message-actions .private-message-delete{color:#ff9292}
