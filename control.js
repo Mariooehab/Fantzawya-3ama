@@ -177,6 +177,18 @@ onAuthStateChanged(auth, setAuthenticatedView);
 (function () {
   const nav = document.getElementById('controlNav');
   if (!nav) return;
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'control-nav-toggle';
+  toggle.setAttribute('aria-expanded', 'false');
+  toggle.setAttribute('aria-controls', 'controlNav');
+  toggle.innerHTML = '<span>CONTROL MENU</span><b aria-hidden="true">⌃</b>';
+  nav.parentNode.insertBefore(toggle, nav);
+  toggle.addEventListener('click', () => {
+    const opened = nav.classList.toggle('is-open');
+    toggle.classList.toggle('is-open', opened);
+    toggle.setAttribute('aria-expanded', String(opened));
+  });
   const links = [...nav.querySelectorAll('a[href^="#"]')];
   const panes = links.map(a => document.getElementById(a.getAttribute('href').slice(1)));
 
@@ -233,6 +245,7 @@ onAuthStateChanged(auth, setAuthenticatedView);
     a.addEventListener('click', e => {
       e.preventDefault();
       activate(i);
+      nav.classList.remove('is-open'); toggle.classList.remove('is-open'); toggle.setAttribute('aria-expanded','false');
       window.scrollTo({ top: 0, behavior: 'smooth' });
       history.replaceState(null, '', a.getAttribute('href'));
     });
