@@ -1,0 +1,12 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Public website clients can read maintenance and announcement settings.
+    // Only the dedicated Control Center account can change them.
+    match /appUpdates/{documentId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null
+        && request.auth.token.email == 'f3admins@fantzawya-control.com';
+    }
+  }
+}
