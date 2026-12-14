@@ -55,34 +55,30 @@ import {
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 
 
-let privateInboxUnsubscribe = null;
-let privateInboxUid = null;
-function initPrivateInbox(uid) {
-    if (privateInboxUid === uid && privateInboxUnsubscribe) return;
-    privateInboxUnsubscribe?.(); privateInboxUnsubscribe = null; privateInboxUid = uid || null;
-    const list = document.getElementById("privateInboxList"), count = document.getElementById("privateInboxCount");
-    if (!uid) { if (list) list.textContent = "Sign in to view your private messages."; if (count) count.textContent = "0 UNREAD"; return; }
-    if (!list) return;
-    list.textContent = "Loading your messages...";
-    privateInboxUnsubscribe = onSnapshot(query(collection(db, "privateMessages"), where("recipientUid", "==", uid)), snapshot => {
-        if (auth.currentUser?.uid !== uid) return;
-        const messages = snapshot.docs.map(d => ({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));
-        const unread = messages.filter(m=>m.read!==true).length; if(count) count.textContent = unread+" UNREAD";
-        list.replaceChildren();
-        if(!messages.length){list.textContent="Your inbox is empty.";return;}
-        messages.forEach(item=>{
-            const card=document.createElement("article");card.className="private-message-card"+(item.read===true?"":" is-unread");
-            const heading=document.createElement("div");heading.className="private-message-heading";
-            const title=document.createElement("strong");title.textContent=item.title||"Message";
-            const state=document.createElement("span");state.textContent=item.read===true?"READ":"NEW";heading.append(title,state);
-            const body=document.createElement("p");body.textContent=item.body||"";
-            const meta=document.createElement("small"),date=item.createdAt?.toDate?.();meta.textContent="From "+(item.senderName||"Fantzawya Admin")+(date?" · "+date.toLocaleString():"");
-            const actions=document.createElement("div");actions.className="private-message-actions";
-            if(item.read!==true){const read=document.createElement("button");read.type="button";read.textContent="Mark as read";read.addEventListener("click",async()=>{read.disabled=true;try{await updateDoc(doc(db,"privateMessages",item.id),{read:true,readAt:serverTimestamp()});}catch(e){console.error("Could not mark message as read",e);read.disabled=false;}});actions.append(read);}
-            const del=document.createElement("button");del.type="button";del.className="private-message-delete";del.textContent="Delete";del.addEventListener("click",async()=>{if(!await appConfirm("Delete this private message?"))return;del.disabled=true;try{await deleteDoc(doc(db,"privateMessages",item.id));}catch(e){console.error("Could not delete private message",e);del.disabled=false;}});actions.append(del);
-            card.append(heading,body,meta,actions);list.append(card);
-        });
-    },error=>{console.error("Private inbox listener failed",error);list.textContent="Could not load messages ("+(error.code||"error")+").";});
+let ownerNoticeUnsubscribe = null;
+function initOwnerNotices(uid) {
+    ownerNoticeUnsubscribe?.(); ownerNoticeUnsubscribe = null;
+    if (!uid) return;
+    const notice = document.createElement("aside");
+    notice.id = "ownerPersonalNotice"; notice.hidden = true; notice.setAttribute("role", "status");
+    notice.innerHTML = `<div class="web-update-announcement-card"><div class="web-update-announcement-icon">✉️</div><div class="web-update-announcement-copy"><span class="web-update-announcement-label">A MESSAGE FROM FANTZAWYA</span><strong id="ownerPersonalNoticeTitle">Announcement</strong><p id="ownerPersonalNoticeMessage"></p></div><button id="ownerPersonalNoticeClose" type="button" aria-label="Dismiss message">×</button></div>`;
+    const css=document.createElement("style");
+    css.textContent=`#ownerPersonalNotice{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:2147482500;width:min(calc(100% - 24px),560px);font-family:Outfit,system-ui,sans-serif;color:#f4f7f2;pointer-events:none;animation:fadeIn .25s ease}#ownerPersonalNotice[hidden]{display:none!important}#ownerPersonalNotice .web-update-announcement-card{pointer-events:auto}#ownerPersonalNotice p{white-space:pre-wrap;overflow-wrap:anywhere}@media(max-width:520px){#ownerPersonalNotice{top:10px}}`;
+    document.head.append(css); document.body.append(notice);
+    let activeId="";
+    notice.querySelector("#ownerPersonalNoticeClose").addEventListener("click",async()=>{
+        const id=activeId; notice.hidden=true;
+        if(id)try{await updateDoc(doc(db,"privateMessages",id),{read:true,readAt:serverTimestamp()});}catch(e){console.error("Could not dismiss owner notice",e);}
+    });
+    ownerNoticeUnsubscribe=onSnapshot(query(collection(db,"privateMessages"),where("recipientUid","==",uid)),snapshot=>{
+        if(auth.currentUser?.uid!==uid)return;
+        const item=snapshot.docs.map(d=>({id:d.id,...d.data()})).filter(m=>m.read!==true).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0))[0];
+        if(!item){notice.hidden=true;activeId="";return;}
+        activeId=item.id;
+        notice.querySelector("#ownerPersonalNoticeTitle").textContent=item.title||"A message for you";
+        notice.querySelector("#ownerPersonalNoticeMessage").textContent=item.body||"";
+        notice.hidden=false;
+    },error=>console.error("Owner notice listener failed",error));
 }
 
 /* ELEMENTS */
@@ -8182,12 +8178,12 @@ onAuthStateChanged(auth, user => {
         console.error("Fantzawya admin access initialization failed:", error);
     });
     if (!user) {
-        initPrivateInbox(null);
+        initOwnerNotices(null);
         fantzawyaWatchOwnStudyPenalties(null);
         fantzawyaWatchOwnPublicStudyProfile(null);
         if (document.getElementById("page-admin")?.classList.contains("active")) showPage("overview");
     } else {
-        initPrivateInbox(user.uid);
+        initOwnerNotices(user.uid);
         fantzawyaWatchOwnStudyPenalties(user.uid);
         fantzawyaWatchOwnPublicStudyProfile(user.uid);
     }
