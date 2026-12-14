@@ -119,13 +119,14 @@ $("loginForm").addEventListener("submit", async event => {
   try {
     const email = $("email").value.trim().toLowerCase();
     const password = $("password").value;
-    // Sign in to the separate Control Firebase first so Firestore requests are authenticated there.
-    await signInWithEmailAndPassword(controlAuth, email, password);
+    const controlPassword = $("controlPassword").value;
+    // Each Firebase project uses its own independent password.
+    await signInWithEmailAndPassword(auth, email, password);
     try {
-      await signInWithEmailAndPassword(auth, email, password);
-    } catch (primaryError) {
-      await signOut(controlAuth).catch(() => {});
-      throw primaryError;
+      await signInWithEmailAndPassword(controlAuth, email, controlPassword);
+    } catch (controlError) {
+      await signOut(auth).catch(() => {});
+      throw controlError;
     }
     status(loginStatus, "Signed in.", "ok");
   } catch (error) {
