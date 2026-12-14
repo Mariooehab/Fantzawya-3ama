@@ -27,7 +27,7 @@
   <main id="controlView" class="hidden">
     <section class="hero" id="settingsSection"><div class="eyebrow">LIVE CONFIGURATION · CONTROL DATABASE</div><h2>Website operations.</h2><p>Changes are saved to <b>appUpdates / latest</b> in the separate Fantzawya Control project. No APK settings are included.</p></section>
     <form id="settingsForm">
-      <section class="panel">
+      <section class="panel" id="stopPanel">
         <div class="panel-head"><h3>إيقاف الموقع</h3><span class="tag">BUTTON 01 · ACCESS CONTROL</span></div>
         <div class="switchrow"><div><strong>إغلاق الموقع (Maintenance Mode)</strong><small>عند التفعيل، يتم منع الزوار من دخول الموقع وتظهر لهم شاشة الصيانة. إيقاف الزر يعيد فتح الموقع.</small></div><input id="stop" type="checkbox"></div>
         <div class="grid">
@@ -36,7 +36,7 @@
           <div class="field full"><label for="stopMessage">Maintenance message</label><textarea id="stopMessage" maxlength="500"></textarea></div>
         </div>
       </section>
-      <section class="panel">
+      <section class="panel" id="noticePanel">
         <div class="panel-head"><h3>رسالة التنبيه قبل الموعد</h3><span class="tag">BUTTON 02 · SCHEDULED NOTICE</span></div>
         <div class="switchrow"><div><strong>إظهار رسالة التنبيه</strong><small>يعرض رسالة تذكير للزوار قبل الموعد المحدد فقط، ولا يغلق الموقع عند وصول الموعد.</small></div><input id="scheduleNoticeEnabled" type="checkbox"></div>
         <div class="grid">
@@ -47,7 +47,7 @@
         </div>
         <p class="hint">الزر ده مسؤول عن رسالة التنبيه فقط. مش هيقفل الموقع نهائيًا. لو عايز تقفل الموقع استخدم زر «إغلاق الموقع» الأول.</p>
       </section>
-      <section class="panel">
+      <section class="panel" id="updatePanel">
         <div class="panel-head"><h3>رسالة تحديثات الموقع</h3><span class="tag">BUTTON 03 · UPDATE ANNOUNCEMENT</span></div>
         <div class="switchrow"><div><strong>إظهار رسالة التحديثات</strong><small>يعرض نافذة إعلان التحديث للزوار. إيقاف الزر يخفي الرسالة فقط ولا يؤثر على فتح الموقع.</small></div><input id="webActive" type="checkbox"></div>
         <div class="grid">
@@ -59,7 +59,7 @@
       </section>
       <div class="actions"><button class="btn save" id="saveBtn" type="submit">Save all settings</button><span id="saveStatus" class="status" aria-live="polite">Loading current settings…</span></div>
     </form>
-  <nav class="control-nav" id="controlNav" aria-label="Control Center sections"><a href="#settingsSection">Maintenance & Updates</a><a href="#membersSection">Members</a><a href="#banPanel">Ban Center</a><a href="#rolesPanel">Admin Roles</a><a href="#timePanel">Study Time</a><a href="#activityPanel">Activity Log</a><a href="#messagesPanel">Private Messages</a></nav>
+  <nav class="control-nav" id="controlNav" aria-label="Control Center sections"><a href="#stopPanel" data-icon="🛑">Maintenance</a><a href="#noticePanel" data-icon="⏰">Notice</a><a href="#updatePanel" data-icon="🚀">Updates</a><a href="#membersSection" data-icon="👥">Members</a><a href="#banPanel" data-icon="🔨">Ban</a><a href="#rolesPanel" data-icon="👑">Roles</a><a href="#timePanel" data-icon="⏱️">Study Time</a><a href="#activityPanel" data-icon="📜">Activity</a><a href="#messagesPanel" data-icon="✉️">Messages</a></nav>
   <section class="hero admin-hero" id="adminOverview"><div class="eyebrow">PRIMARY FIREBASE · ADMINISTRATION</div><h2>Member administration.</h2><p>إدارة الأعضاء والصلاحيات والبان وتعديلات وقت المذاكرة وسجل النشاط من قاعدة البيانات الأساسية.</p></section>
   <section id="adminTools" class="admin-tools">
     <div class="admin-toolbar"><button type="button" id="refreshAdmin" class="btn">Refresh data</button><span id="adminStatus" class="status" aria-live="polite">Loading admin tools…</span></div>
@@ -71,11 +71,12 @@
     <section class="panel admin-panel" id="activityPanel"><h3>Activity log</h3><div id="activityList" class="admin-list"></div></section>
     <section class="panel admin-panel" id="messagesPanel"><h3>Private message</h3><div class="admin-grid"><label>Member<select id="messageMember"></select></label><label>Title<input id="messageTitle" maxlength="100"></label><label class="wide">Message<textarea id="messageBody" maxlength="2000"></textarea></label></div><button id="sendPrivateMessage" class="btn" type="button">Send private message</button><p class="hint">الرسائل الخاصة تحتاج إضافة قواعد Firestore الخاصة بها قبل تفعيل الإرسال.</p></section>
   </section>
-\n  </main>
+  </main>
 
   <p class="foot">FANTZAWYA CONTROL · AUTHORIZED ADMIN ACCESS</p>
 </div>
 <script type="module" src="./control.js"></script>
+<script src="./nav3d.js"></script>
 
 <script>
 (() => {
