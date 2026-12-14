@@ -17,6 +17,7 @@ service cloud.firestore {
           request.auth.token.email.lower() in ['untiban59@gmail.com', 'kero1902cb4@gmail.com', '7ooda0609@gmail.com', 'keroayman3166@gmail.com']
           || !exists(/databases/$(database)/documents/userBans/$(request.auth.uid))
           || get(/databases/$(database)/documents/userBans/$(request.auth.uid)).data.active != true
+          || get(/databases/$(database)/documents/userBans/$(request.auth.uid)).data.reviewRequired == true
           || (
             get(/databases/$(database)/documents/userBans/$(request.auth.uid)).data.permanent != true
             && get(/databases/$(database)/documents/userBans/$(request.auth.uid)).data.expiresAt is timestamp
