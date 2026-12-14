@@ -12,12 +12,10 @@ import {
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 
-const ALLOWED_EMAILS = new Set([
-  "untiban59@gmail.com",
-  "kero1902cb4@gmail.com",
-  "7ooda0609@gmail.com",
-  "keroayman3166@gmail.com"
-]);
+const OWNER_EMAIL = "untiban59@gmail.com";
+const OWNER_WIFE_EMAIL = "jroro1681@gmail.com";
+let currentAdminRole = null;
+let adminModuleStarted = false;
 const settingsRef = doc(controlDb, "appUpdates", "latest");
 const $ = id => document.getElementById(id);
 const loginView = $("loginView");
@@ -29,8 +27,17 @@ const saveBtn = $("saveBtn");
 let stopListening = null;
 let isSaving = false;
 
-function isAuthorized(user) {
-  return !!user?.email && ALLOWED_EMAILS.has(user.email.toLowerCase());
+async function isAuthorized(user) {
+  currentAdminRole = null;
+  if (!user) return false;
+  if ((user.email || "").toLowerCase() === OWNER_EMAIL) { currentAdminRole = "owner"; return true; }
+  const roleSnap = await getDoc(doc(db, "adminRoles", user.uid));
+  const role = roleSnap.exists() ? roleSnap.data() : null;
+  if (!role?.active) return false;
+  if (role.role === "owner_wife" && (user.email || "").toLowerCase() === OWNER_WIFE_EMAIL) currentAdminRole = "owner_wife";
+  else if (["admin", "custom_admin"].includes(role.role)) currentAdminRole = role.role;
+  else return false;
+  return true;
 }
 
 function status(node, message, kind = "") {
@@ -38,8 +45,9 @@ function status(node, message, kind = "") {
   node.className = "status " + kind;
 }
 
-function setAuthenticatedView(user) {
-  const allowed = isAuthorized(user);
+async function setAuthenticatedView(user) {
+  let allowed = false;
+  try { allowed = await isAuthorized(user); } catch (error) { console.error(error); }
   loginView.classList.toggle("hidden", allowed);
   controlView.classList.toggle("hidden", !allowed);
   logoutBtn.classList.toggle("hidden", !allowed);
@@ -103,7 +111,6 @@ $("loginForm").addEventListener("submit", async event => {
   status(loginStatus, "Signing in…");
   try {
     const email = $("email").value.trim().toLowerCase();
-    if (!ALLOWED_EMAILS.has(email)) throw new Error("This account is not authorized for the control center.");
     await signInWithEmailAndPassword(auth, email, $("password").value);
     status(loginStatus, "Signed in.", "ok");
   } catch (error) {
