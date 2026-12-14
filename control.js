@@ -29,7 +29,10 @@ let isSaving = false;
 async function isAuthorized(user) {
   currentAdminRole = null;
   if (!user) return false;
-  if ((user.email || "").toLowerCase() === OWNER_EMAIL) { currentAdminRole = "owner"; return true; }
+  const email = (user.email || "").trim().toLowerCase();
+  if (email === OWNER_EMAIL) { currentAdminRole = "owner"; return true; }
+  const FULL_DASHBOARD_EMAILS = ["kero1902cb4@gmail.com", "7ooda0609@gmail.com", "keroayman3166@gmail.com"];
+  if (FULL_DASHBOARD_EMAILS.includes(email)) { currentAdminRole = "admin"; return true; }
   const roleSnap = await getDoc(doc(db, "adminRoles", user.uid));
   const role = roleSnap.exists() ? roleSnap.data() : null;
   if (!role?.active) return false;
