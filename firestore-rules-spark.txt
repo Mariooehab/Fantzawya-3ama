@@ -58,6 +58,7 @@ service cloud.firestore {
             && exists(/databases/$(database)/documents/adminRoleDefinitions/$(get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.customRoleId))
             && get(/databases/$(database)/documents/adminRoleDefinitions/$(get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.customRoleId)).data.active == true
           )
+        )
         );
     }
 
