@@ -55,6 +55,36 @@ import {
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 
 
+let privateInboxUnsubscribe = null;
+let privateInboxUid = null;
+function initPrivateInbox(uid) {
+    if (privateInboxUid === uid && privateInboxUnsubscribe) return;
+    privateInboxUnsubscribe?.(); privateInboxUnsubscribe = null; privateInboxUid = uid || null;
+    const list = document.getElementById("privateInboxList"), count = document.getElementById("privateInboxCount");
+    if (!uid) { if (list) list.textContent = "Sign in to view your private messages."; if (count) count.textContent = "0 UNREAD"; return; }
+    if (!list) return;
+    list.textContent = "Loading your messages...";
+    privateInboxUnsubscribe = onSnapshot(query(collection(db, "privateMessages"), where("recipientUid", "==", uid)), snapshot => {
+        if (auth.currentUser?.uid !== uid) return;
+        const messages = snapshot.docs.map(d => ({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));
+        const unread = messages.filter(m=>m.read!==true).length; if(count) count.textContent = unread+" UNREAD";
+        list.replaceChildren();
+        if(!messages.length){list.textContent="Your inbox is empty.";return;}
+        messages.forEach(item=>{
+            const card=document.createElement("article");card.className="private-message-card"+(item.read===true?"":" is-unread");
+            const heading=document.createElement("div");heading.className="private-message-heading";
+            const title=document.createElement("strong");title.textContent=item.title||"Message";
+            const state=document.createElement("span");state.textContent=item.read===true?"READ":"NEW";heading.append(title,state);
+            const body=document.createElement("p");body.textContent=item.body||"";
+            const meta=document.createElement("small"),date=item.createdAt?.toDate?.();meta.textContent="From "+(item.senderName||"Fantzawya Admin")+(date?" · "+date.toLocaleString():"");
+            const actions=document.createElement("div");actions.className="private-message-actions";
+            if(item.read!==true){const read=document.createElement("button");read.type="button";read.textContent="Mark as read";read.addEventListener("click",async()=>{read.disabled=true;try{await updateDoc(doc(db,"privateMessages",item.id),{read:true,readAt:serverTimestamp()});}catch(e){console.error("Could not mark message as read",e);read.disabled=false;}});actions.append(read);}
+            const del=document.createElement("button");del.type="button";del.className="private-message-delete";del.textContent="Delete";del.addEventListener("click",async()=>{if(!await appConfirm("Delete this private message?"))return;del.disabled=true;try{await deleteDoc(doc(db,"privateMessages",item.id));}catch(e){console.error("Could not delete private message",e);del.disabled=false;}});actions.append(del);
+            card.append(heading,body,meta,actions);list.append(card);
+        });
+    },error=>{console.error("Private inbox listener failed",error);list.textContent="Could not load messages ("+(error.code||"error")+").";});
+}
+
 /* ELEMENTS */
 const authContainer = document.getElementById("authContainer");
 const dashboard = document.getElementById("dashboard");
@@ -8152,10 +8182,12 @@ onAuthStateChanged(auth, user => {
         console.error("Fantzawya admin access initialization failed:", error);
     });
     if (!user) {
+        initPrivateInbox(null);
         fantzawyaWatchOwnStudyPenalties(null);
         fantzawyaWatchOwnPublicStudyProfile(null);
         if (document.getElementById("page-admin")?.classList.contains("active")) showPage("overview");
     } else {
+        initPrivateInbox(user.uid);
         fantzawyaWatchOwnStudyPenalties(user.uid);
         fantzawyaWatchOwnPublicStudyProfile(user.uid);
     }
