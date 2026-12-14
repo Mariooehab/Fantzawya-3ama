@@ -13,10 +13,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 
 const CONTROL_LOGIN_USERS = {
-  marioohex: "untiban59@gmail.com",
-  kerohanna: "kero1902cb4@gmail.com",
-  "7ouda": "7ooda0609@gmail.com",
-  forera: "keroayman3166@gmail.com"
+  f3admins: "untiban59@gmail.com"
 };
 
 const OWNER_EMAIL = "untiban59@gmail.com";
@@ -69,7 +66,7 @@ async function setAuthenticatedView(user) {
     signOut(auth).catch(console.error);
     signOut(controlAuth).catch(console.error);
   }
-  if (allowed) { startSettingsListener(); if (!adminModuleStarted) { adminModuleStarted = true; import("./control-admin.js").then(module => module.initControlAdmin({ auth, db, role: currentAdminRole })).catch(error => { console.error(error); status($("adminStatus"), "Admin tools failed to load: " + error.message, "error"); }); import("./admin-community.js").then(module => module.initAdminCommunity({ auth: controlAuth, controlDb, role: currentAdminRole, authorizedEmail: auth.currentUser?.email })).catch(error => { console.error(error); status($("adminProfileStatus"), "Community tools failed: " + error.message, "error"); }); } }
+  if (allowed) { startSettingsListener(); if (!adminModuleStarted) { adminModuleStarted = true; import("./control-admin.js").then(module => module.initControlAdmin({ auth, db, role: currentAdminRole })).catch(error => { console.error(error); status($("adminStatus"), "Admin tools failed to load: " + error.message, "error"); }); import("./admin-community.js").then(module => module.initAdminCommunity({ auth: controlAuth, controlDb, role: currentAdminRole, authorizedEmail: auth.currentUser?.email })).catch(error => { console.error(error); status($("adminStatus"), "Control Center startup failed: " + error.message, "error"); }); } }
   else {
     stopListening?.();
     stopListening = null;
@@ -128,11 +125,10 @@ $("loginForm").addEventListener("submit", async event => {
     const email = CONTROL_LOGIN_USERS[username];
     if (!email) throw new Error("Unknown username. Check your Control Center username.");
     const password = $("password").value;
-    const controlPassword = $("controlPassword").value;
-    // Each Firebase project uses its own independent password.
+    // One shared password signs into the primary and control Firebase projects.
     await signInWithEmailAndPassword(auth, email, password);
     try {
-      await signInWithEmailAndPassword(controlAuth, email, controlPassword);
+      await signInWithEmailAndPassword(controlAuth, email, password);
     } catch (controlError) {
       await signOut(auth).catch(() => {});
       throw controlError;
