@@ -310,7 +310,6 @@ function startWebUpdateListener() {
     webUpdateUnsubscribe?.();
     webUpdateUnsubscribe = onSnapshot(doc(controlDb, "appUpdates", "latest"), snapshot => {
         const data = snapshot.exists() ? snapshot.data() : {};
-        latestWebUpdateVersion = String(data.webVersion || "").trim();
         renderWebUpdateAnnouncement(data);
     }, error => console.error("Website update announcement could not be loaded:", error));
 }
