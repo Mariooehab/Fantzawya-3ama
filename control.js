@@ -1,4 +1,4 @@
-import { auth, db, controlDb } from "./firebase.js";
+import { auth, db, controlAuth, controlDb } from "./firebase.js";
 import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
@@ -60,8 +60,9 @@ async function setAuthenticatedView(user) {
   if (!allowed && user) {
     status(loginStatus, "This account is not authorized for the control center.", "error");
     signOut(auth).catch(console.error);
+    signOut(controlAuth).catch(console.error);
   }
-  if (allowed) { startSettingsListener(); if (!adminModuleStarted) { adminModuleStarted = true; import("./control-admin.js").then(module => module.initControlAdmin({ auth, db, role: currentAdminRole })).catch(error => { console.error(error); status($("adminStatus"), "Admin tools failed to load: " + error.message, "error"); }); import("./admin-community.js").then(module => module.initAdminCommunity({ auth, controlDb, role: currentAdminRole })).catch(error => { console.error(error); status($("adminProfileStatus"), "Community tools failed: " + error.message, "error"); }); } }
+  if (allowed) { startSettingsListener(); if (!adminModuleStarted) { adminModuleStarted = true; import("./control-admin.js").then(module => module.initControlAdmin({ auth, db, role: currentAdminRole })).catch(error => { console.error(error); status($("adminStatus"), "Admin tools failed to load: " + error.message, "error"); }); import("./admin-community.js").then(module => module.initAdminCommunity({ auth: controlAuth, controlDb, role: currentAdminRole })).catch(error => { console.error(error); status($("adminProfileStatus"), "Community tools failed: " + error.message, "error"); }); } }
   else {
     stopListening?.();
     stopListening = null;
@@ -117,7 +118,15 @@ $("loginForm").addEventListener("submit", async event => {
   status(loginStatus, "Signing in…");
   try {
     const email = $("email").value.trim().toLowerCase();
-    await signInWithEmailAndPassword(auth, email, $("password").value);
+    const password = $("password").value;
+    // Sign in to the separate Control Firebase first so Firestore requests are authenticated there.
+    await signInWithEmailAndPassword(controlAuth, email, password);
+    try {
+      await signInWithEmailAndPassword(auth, email, password);
+    } catch (primaryError) {
+      await signOut(controlAuth).catch(() => {});
+      throw primaryError;
+    }
     status(loginStatus, "Signed in.", "ok");
   } catch (error) {
     status(loginStatus, error.message || "Sign in failed.", "error");
@@ -126,7 +135,9 @@ $("loginForm").addEventListener("submit", async event => {
   }
 });
 
-logoutBtn.addEventListener("click", () => signOut(auth));
+logoutBtn.addEventListener("click", async () => {
+  await Promise.allSettled([signOut(auth), signOut(controlAuth)]);
+});
 
 $("settingsForm").addEventListener("submit", async event => {
   event.preventDefault();
