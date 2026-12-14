@@ -1,4 +1,5 @@
-import { controlAuth, controlDb } from "./firebase.js";
+import { auth, db, controlAuth, controlDb } from "./firebase.js";
+import { initControlAdmin } from "./control-admin.js";
 import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
@@ -13,8 +14,9 @@ import {
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 
 const CONTROL_LOGIN_USERS = {
-  f3admins: "untiban59@gmail.com"
+  f3admins: "f3admins@fantzawya-control.com"
 };
+const PRIMARY_OWNER_EMAIL = "untiban59@gmail.com";
 
 const OWNER_EMAIL = "f3admins@fantzawya-control.com";
 let currentAdminRole = null;
@@ -30,15 +32,9 @@ const saveBtn = $("saveBtn");
 let stopListening = null;
 let isSaving = false;
 
-// This standalone account controls only the separate Control Firebase project.
-// Hide primary-project administration tools because they require primary-project authorization.
-document.querySelectorAll("#controlNav a").forEach((link, index) => {
-  if (index > 2) link.hidden = true;
-});
-const primaryAdminOverview = document.getElementById("adminOverview");
-const primaryAdminTools = document.getElementById("adminTools");
-if (primaryAdminOverview) primaryAdminOverview.hidden = true;
-if (primaryAdminTools) primaryAdminTools.hidden = true;
+// Control sign-in is isolated to the single Control account. Primary admin tools
+// use a separate authenticated owner session in the main Fantzawya project.
+
 
 async function isAuthorized(user) {
   currentAdminRole = null;
@@ -63,9 +59,20 @@ async function setAuthenticatedView(user) {
   if (!allowed && user) {
     status(loginStatus, "This account is not authorized for the control center.", "error");
     signOut(controlAuth).catch(console.error);
+    if (auth.currentUser) signOut(auth).catch(console.error);
+    adminModuleStarted = false;
   }
-  if (allowed) { startSettingsListener(); }
-  else {
+  if (allowed) {
+    startSettingsListener();
+    if (auth.currentUser?.email?.toLowerCase() === PRIMARY_OWNER_EMAIL && !adminModuleStarted) {
+      adminModuleStarted = true;
+      initControlAdmin({ auth, db, role: "owner" }).catch(error => {
+        adminModuleStarted = false;
+        console.error("Primary Firebase admin tools failed to initialize:", error);
+        status($("adminStatus"), "Primary Firebase admin access failed: " + (error.message || error), "error");
+      });
+    }
+  } else {
     stopListening?.();
     stopListening = null;
   }
@@ -123,8 +130,15 @@ $("loginForm").addEventListener("submit", async event => {
     const email = CONTROL_LOGIN_USERS[username];
     if (!email) throw new Error("Unknown username. Check your Control Center username.");
     const password = $("password").value;
-    // Control Center uses its own Firebase Authentication account only.
-    await signInWithEmailAndPassword(controlAuth, "f3admins@fantzawya-control.com", password);
+    // Authenticate against the dedicated Control project, then establish the
+    // owner session against the primary project for member/admin operations.
+    await signInWithEmailAndPassword(controlAuth, email, password);
+    try {
+      await signInWithEmailAndPassword(auth, PRIMARY_OWNER_EMAIL, password);
+    } catch (primaryError) {
+      await signOut(controlAuth);
+      throw new Error("Control login succeeded, but the primary Fantzawya owner login failed: " + (primaryError.message || primaryError));
+    }
     status(loginStatus, "Signed in.", "ok");
   } catch (error) {
     status(loginStatus, error.message || "Sign in failed.", "error");
