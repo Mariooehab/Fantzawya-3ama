@@ -3911,6 +3911,8 @@ async function startStudySession() {
         await setDoc(sessionRef, newSession);
         const now = Date.now();
 
+        antiCheatLastActivity = performance.now();
+        hideAntiCheatPrompt();
         activeSession = {
             id: sessionRef.id,
             mode: timerMode,
@@ -4057,6 +4059,8 @@ function resumeStudySession() {
     activeSession.pauseStartedAtMs = null;
     activeSession.phaseStartedAtMs = now;
     activeSession.status = "running";
+    antiCheatLastActivity = performance.now();
+    hideAntiCheatPrompt();
 
     saveLocalSession();
     renderTimerControls();
