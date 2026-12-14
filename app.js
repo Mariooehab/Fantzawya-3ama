@@ -689,6 +689,7 @@ async function ensureAccountDocuments(user, fallbackUsername = "", religion = nu
             coverUrl: profile.coverUrl || "",
             studyTimeZone: profile.studyTimeZone || getLocalStudyTimeZone(),
             ...(isOwnerAccount(user) ? { isOwner: true } : {}),
+            ...(publicSnapshot?.exists() ? {} : { integrityScore: 100 }),
             updatedAt: serverTimestamp()
         }, { merge: true });
     } catch (error) {
@@ -994,8 +995,10 @@ async function loadDashboard(user, fallbackUsername = "") {
             currentProfile = {
                 ...currentProfile,
                 studyTimeCreditSeconds: Math.max(0, Math.floor(Number(timeBalanceData.studyTimeCreditSeconds) || 0)),
-                studyTimePenaltySeconds: Math.max(0, Math.floor(Number(timeBalanceData.studyTimePenaltySeconds) || 0))
+                studyTimePenaltySeconds: Math.max(0, Math.floor(Number(timeBalanceData.studyTimePenaltySeconds) || 0)),
+                integrityScore: getAccountIntegrityScore(timeBalanceData)
             };
+            renderAccountIntegrity(document.getElementById("profileIntegrityCard"), timeBalanceData);
         }
     });
     if (auth.currentUser?.uid !== user.uid || activeAuthUid !== user.uid) return false;
@@ -2979,7 +2982,7 @@ function ensureFriendProfileModal() {
     let modal = document.getElementById("friendProfileModal");
     if (modal) return modal;
     modal = document.createElement("div"); modal.id = "friendProfileModal"; modal.className = "friend-profile-modal"; modal.hidden = true;
-    modal.innerHTML = `<div class="friend-profile-backdrop" data-close-friend-profile></div><section class="friend-profile-card" role="dialog" aria-modal="true" aria-labelledby="friendProfileName"><button class="friend-profile-close" type="button" data-close-friend-profile aria-label="Close">×</button><div id="friendProfileCover" class="friend-profile-cover"></div><div id="friendProfileAvatar" class="friend-profile-avatar"></div><h3 id="friendProfileName">Friend</h3><p id="friendProfileUsername"></p><details class="friend-profile-more"><summary aria-label="Profile actions">⋯</summary><div class="friend-profile-more-menu"><button id="friendProfileMenuAdd" type="button">Add friend</button><button id="friendProfileMenuFavorite" type="button">☆ Star friend</button><button id="friendProfileMenuBlock" type="button">Block</button></div></details><p id="friendProfileBanStatus" class="friend-profile-ban-status" hidden></p><div id="friendProfileStats" class="friend-profile-stats"></div><p class="friend-profile-daily">Today: <strong id="friendProfileToday">0s</strong> · Last 7 days: <strong id="friendProfileWeek">0s</strong></p><section class="friend-profile-history" id="friendProfileHistoryPanel"><h4>Study Sessions</h4><div id="friendProfileStudyHistory" class="study-session-history">Loading study history...</div></section><div class="friend-profile-actions"><button id="friendProfileAdd" class="community-action-btn" type="button" hidden>ADD FRIEND</button><button id="friendProfileFavorite" class="community-action-btn" type="button">☆ FAVORITE</button><button id="friendProfileRemove" class="mini-action danger-action" type="button">REMOVE FRIEND</button></div><div class="friend-profile-invite"><label for="friendInviteLeague">Invite to a league</label><select id="friendInviteLeague"><option value="">Loading your leagues...</option></select><button id="friendInviteCopy" class="community-action-btn" type="button">SEND LEAGUE INVITE</button><p id="friendInviteStatus" class="community-note"></p></div></section>`;
+    modal.innerHTML = `<div class="friend-profile-backdrop" data-close-friend-profile></div><section class="friend-profile-card" role="dialog" aria-modal="true" aria-labelledby="friendProfileName"><button class="friend-profile-close" type="button" data-close-friend-profile aria-label="Close">×</button><div id="friendProfileCover" class="friend-profile-cover"></div><div id="friendProfileAvatar" class="friend-profile-avatar"></div><h3 id="friendProfileName">Friend</h3><p id="friendProfileUsername"></p><div id="friendProfileIntegrity" class="account-integrity-mount"></div><details class="friend-profile-more"><summary aria-label="Profile actions">⋯</summary><div class="friend-profile-more-menu"><button id="friendProfileMenuAdd" type="button">Add friend</button><button id="friendProfileMenuFavorite" type="button">☆ Star friend</button><button id="friendProfileMenuBlock" type="button">Block</button></div></details><p id="friendProfileBanStatus" class="friend-profile-ban-status" hidden></p><div id="friendProfileStats" class="friend-profile-stats"></div><p class="friend-profile-daily">Today: <strong id="friendProfileToday">0s</strong> · Last 7 days: <strong id="friendProfileWeek">0s</strong></p><section class="friend-profile-history" id="friendProfileHistoryPanel"><h4>Study Sessions</h4><div id="friendProfileStudyHistory" class="study-session-history">Loading study history...</div></section><div class="friend-profile-actions"><button id="friendProfileAdd" class="community-action-btn" type="button" hidden>ADD FRIEND</button><button id="friendProfileFavorite" class="community-action-btn" type="button">☆ FAVORITE</button><button id="friendProfileRemove" class="mini-action danger-action" type="button">REMOVE FRIEND</button></div><div class="friend-profile-invite"><label for="friendInviteLeague">Invite to a league</label><select id="friendInviteLeague"><option value="">Loading your leagues...</option></select><button id="friendInviteCopy" class="community-action-btn" type="button">SEND LEAGUE INVITE</button><p id="friendInviteStatus" class="community-note"></p></div></section>`;
     document.body.append(modal);
     modal.addEventListener("click", event => { if (event.target.closest("[data-close-friend-profile]")) closeFriendProfileModal(); });
     return modal;
@@ -3018,6 +3021,11 @@ async function openFriendProfile(person, favorite) {
     const isPrivateProfile = person.isPrivate === true && person.uid !== auth.currentUser?.uid;
     friendName.hidden = isPrivateProfile;
     document.getElementById("friendProfileUsername").hidden = isPrivateProfile;
+    const friendIntegrityCard = document.getElementById("friendProfileIntegrity");
+    if (friendIntegrityCard) {
+        friendIntegrityCard.hidden = isPrivateProfile;
+        renderAccountIntegrity(friendIntegrityCard, person);
+    }
     personProfileHistoryVisible = !isPrivateProfile && person.showCompletedHistory !== false;
     const friendHistoryPanel = document.getElementById("friendProfileHistoryPanel");
     if (friendHistoryPanel) friendHistoryPanel.hidden = isPrivateProfile || !personProfileHistoryVisible;
@@ -3737,6 +3745,81 @@ function renderTimerControls() {
     timerBreakMinutesInput.disabled = isSaving || prayerPendingActive;
 }
 
+
+/* ACCOUNT INTEGRITY: admin-recorded trust score (0-100). */
+function getAccountIntegrityScore(profile = {}) {
+    const raw = Number(profile?.integrityScore);
+    return Number.isFinite(raw) ? Math.max(0, Math.min(100, Math.round(raw))) : 100;
+}
+function getAccountIntegrityStatus(score) {
+    if (score === 100) return "TRUSTED";
+    if (score >= 70) return "REVIEW NEEDED";
+    return "SUSPICIOUS";
+}
+function ensureAccountIntegrityStyles() {
+    if (document.getElementById("accountIntegrityStyles")) return;
+    const style = document.createElement("style");
+    style.id = "accountIntegrityStyles";
+    style.textContent = `
+      .account-integrity-card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 16px;align-items:center;margin:16px 0;padding:16px 18px;border:1px solid rgba(128,180,255,.24);border-radius:17px;background:linear-gradient(135deg,rgba(34,53,75,.78),rgba(18,27,40,.92));color:#edf4ff}
+      .account-integrity-heading{display:grid;gap:4px;min-width:0}
+      .account-integrity-eyebrow{font-size:10px;font-weight:900;letter-spacing:1.6px;color:#9ebbe0}
+      .account-integrity-status{font-size:13px;font-weight:900;letter-spacing:1px;color:#8fe0b2}
+      .account-integrity-score{font-size:27px;font-weight:1000;white-space:nowrap;font-variant-numeric:tabular-nums}
+      .account-integrity-score span{font-size:13px;color:#91a1b5;font-weight:800}
+      .account-integrity-track{grid-column:1/-1;height:7px;overflow:hidden;border-radius:99px;background:rgba(255,255,255,.1)}
+      .account-integrity-fill{height:100%;border-radius:inherit;background:linear-gradient(90deg,#e6b85b,#8fe0b2);transition:width .25s ease}
+      .account-integrity-note{grid-column:1/-1;margin:0;color:#9cabbc;font-size:10px;line-height:1.6}
+      .account-integrity-card.is-review .account-integrity-status{color:#f2c36e}
+      .account-integrity-card.is-review .account-integrity-fill{background:#e8b95f}
+      .account-integrity-card.is-suspicious .account-integrity-status{color:#ff9292}
+      .account-integrity-card.is-suspicious .account-integrity-fill{background:#ed7777}
+      .account-integrity-mount[hidden]{display:none!important}
+      .fantz-admin-integrity{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:9px}
+      .fantz-admin-integrity-score{font-size:11px;font-weight:900;color:#b9d8ff}
+      .fantz-admin-integrity-controls{display:flex;flex-wrap:wrap;gap:7px;margin-top:8px}
+      .fantz-admin-integrity-controls input{min-width:90px;max-width:150px;padding:8px 9px;border:1px solid rgba(255,255,255,.15);border-radius:9px;background:#111b28;color:#f4f7fb}
+      .fantz-admin-integrity-controls input[type=text]{flex:1;min-width:150px;max-width:280px}
+      .fantz-admin-integrity-controls button{padding:8px 11px;border:0;border-radius:9px;background:#b9d8ff;color:#102033;font-size:10px;font-weight:900;cursor:pointer}
+      @media(max-width:520px){.account-integrity-card{padding:13px}.account-integrity-score{font-size:23px}}
+    `;
+    document.head.appendChild(style);
+}
+function renderAccountIntegrity(container, profile = {}) {
+    if (!container) return;
+    ensureAccountIntegrityStyles();
+    const score = getAccountIntegrityScore(profile);
+    const status = getAccountIntegrityStatus(score);
+    const card = document.createElement("section");
+    card.className = "account-integrity-card" + (score < 70 ? " is-suspicious" : score < 100 ? " is-review" : "");
+    const heading = document.createElement("div");
+    heading.className = "account-integrity-heading";
+    const eyebrow = document.createElement("span");
+    eyebrow.className = "account-integrity-eyebrow";
+    eyebrow.textContent = "ACCOUNT INTEGRITY";
+    const statusText = document.createElement("strong");
+    statusText.className = "account-integrity-status";
+    statusText.textContent = status;
+    heading.append(eyebrow, statusText);
+    const value = document.createElement("div");
+    value.className = "account-integrity-score";
+    value.append(document.createTextNode(String(score)));
+    const total = document.createElement("span");
+    total.textContent = "/100";
+    value.append(total);
+    const track = document.createElement("div");
+    track.className = "account-integrity-track";
+    const fill = document.createElement("div");
+    fill.className = "account-integrity-fill";
+    fill.style.width = score + "%";
+    track.append(fill);
+    const note = document.createElement("p");
+    note.className = "account-integrity-note";
+    note.textContent = "Based on recorded integrity violations. Switching tabs or apps while studying does not lower this score.";
+    card.append(heading, value, track, note);
+    container.replaceChildren(card);
+}
+
 /* ANTI-CHEAT: best-effort AFK protection (client-side; server rules remain authoritative). */
 const ANTI_CHEAT_IDLE_MS = 12 * 60 * 1000;
 const ANTI_CHEAT_CONFIRM_MS = 60 * 1000;
@@ -3823,12 +3906,11 @@ function registerAntiCheatActivity() {
 });
 
 document.addEventListener("visibilitychange", () => {
-    if (document.hidden && antiCheatIsStudyRunning()) {
-        hideAntiCheatPrompt();
-        pauseStudySession();
-        setTimerMessage("Session paused because the study tab was hidden. Resume when you return.");
-    } else if (!document.hidden) {
+    // Members may switch to a learning platform, PDF, or another app while studying.
+    // Returning to Fantzawya starts a fresh inactivity window; hiding the tab never pauses a session.
+    if (!document.hidden) {
         antiCheatLastActivity = performance.now();
+        hideAntiCheatPrompt();
     }
 });
 
@@ -7496,6 +7578,68 @@ async function fantzawyaOpenAdminPanel() {
                     nameLine,
                     fantzawyaAdminElement("small", "", member.uid)
                 );
+                const integrityScore = getAccountIntegrityScore(member.profile);
+                const integrityLine = fantzawyaAdminElement("div", "fantz-admin-integrity");
+                integrityLine.append(fantzawyaAdminElement("span", "fantz-admin-integrity-score",
+                    "ACCOUNT INTEGRITY · " + getAccountIntegrityStatus(integrityScore) + " · " + integrityScore + "/100"));
+                details.append(integrityLine);
+
+                if (fantzawyaCanAdmin("manage_bans")) {
+                    const integrityControls = fantzawyaAdminElement("div", "fantz-admin-integrity-controls");
+                    const scoreInput = document.createElement("input");
+                    scoreInput.type = "number";
+                    scoreInput.min = "0";
+                    scoreInput.max = "100";
+                    scoreInput.step = "1";
+                    scoreInput.value = String(integrityScore);
+                    scoreInput.setAttribute("aria-label", "New account integrity score");
+                    const reasonInput = document.createElement("input");
+                    reasonInput.type = "text";
+                    reasonInput.maxLength = 300;
+                    reasonInput.placeholder = "Reason for score change...";
+                    reasonInput.setAttribute("aria-label", "Reason for integrity score change");
+                    const saveScoreButton = fantzawyaAdminElement("button", "", "UPDATE SCORE");
+                    saveScoreButton.type = "button";
+                    saveScoreButton.addEventListener("click", async () => {
+                        const nextScore = Number(scoreInput.value);
+                        const reason = reasonInput.value.trim();
+                        if (!Number.isInteger(nextScore) || nextScore < 0 || nextScore > 100) {
+                            appAlert("Enter an integrity score from 0 to 100.");
+                            return;
+                        }
+                        if (!reason) {
+                            appAlert("Add a reason for this integrity score change.");
+                            reasonInput.focus();
+                            return;
+                        }
+                        if (nextScore === integrityScore) {
+                            appAlert("This member already has that score.");
+                            return;
+                        }
+                        saveScoreButton.disabled = true;
+                        try {
+                            await updateDoc(doc(db, "publicProfiles", member.uid), {
+                                integrityScore: nextScore,
+                                updatedAt: serverTimestamp()
+                            });
+                            await fantzawyaLogAdminActivity({
+                                action: "integrity_score_adjusted",
+                                targetUid: member.uid,
+                                targetUsername: username,
+                                details: "Account integrity score changed from " + integrityScore + " to " + nextScore + ". Reason: " + reason
+                            });
+                            appAlert("Account integrity score updated.");
+                            await fantzawyaOpenAdminPanelRefresh();
+                        } catch (error) {
+                            console.error("Could not update account integrity score:", error);
+                            appAlert("Could not update integrity score (" + (error.code || error.message || "error") + ").");
+                            saveScoreButton.disabled = false;
+                        }
+                    });
+                    integrityControls.append(scoreInput, reasonInput, saveScoreButton);
+                    details.append(integrityControls);
+                }
+
                 row.append(details);
 
                 memberList.append(row);
@@ -8450,8 +8594,10 @@ function fantzawyaWatchOwnPublicStudyProfile(uid) {
             currentProfile = {
                 ...(currentProfile || {}),
                 studyTimeCreditSeconds: Math.max(0, Math.floor(Number(data.studyTimeCreditSeconds) || 0)),
-                studyTimePenaltySeconds: Math.max(0, Math.floor(Number(data.studyTimePenaltySeconds) || 0))
+                studyTimePenaltySeconds: Math.max(0, Math.floor(Number(data.studyTimePenaltySeconds) || 0)),
+                integrityScore: getAccountIntegrityScore(data)
             };
+            renderAccountIntegrity(document.getElementById("profileIntegrityCard"), data);
             loadStudyStats(uid);
         },
         error => console.error("Public profile study-time listener failed:", error)
