@@ -545,6 +545,7 @@ document.querySelector(".app-message-backdrop")?.addEventListener("click", () =>
 /* LIVE CONTROL CENTER SETTINGS — website maintenance and announcements */
 let controlSettingsUnsubscribe = null;
 let maintenanceOverlay = null;
+let controlScheduledNoticeTimer = null;
 
 function ensureMaintenanceOverlay() {
     if (maintenanceOverlay) return maintenanceOverlay;
@@ -589,6 +590,10 @@ function showControlNoticeOnce(key, message, title) {
 }
 
 function applyControlAnnouncements(settings) {
+    if (controlScheduledNoticeTimer) {
+        clearTimeout(controlScheduledNoticeTimer);
+        controlScheduledNoticeTimer = null;
+    }
     if (window.Capacitor?.isNativePlatform?.()) return;
     if (settings?.webActive === true) {
         const version = String(settings.webVersion || "latest").trim();
@@ -602,8 +607,14 @@ function applyControlAnnouncements(settings) {
     if (settings?.scheduleNoticeEnabled === true && settings.scheduledStopAt) {
         const scheduledAt = new Date(settings.scheduledStopAt).getTime();
         const leadMinutes = Math.max(0, Math.min(10080, Number(settings.scheduleNoticeLeadMinutes) || 0));
+        const noticeStartsAt = scheduledAt - leadMinutes * 60000;
         const now = Date.now();
-        if (Number.isFinite(scheduledAt) && now >= scheduledAt - leadMinutes * 60000 && now <= scheduledAt) {
+        if (Number.isFinite(scheduledAt) && now < noticeStartsAt) {
+            controlScheduledNoticeTimer = setTimeout(
+                () => applyControlAnnouncements(settings),
+                Math.min(noticeStartsAt - now, 2147483647)
+            );
+        } else if (Number.isFinite(scheduledAt) && now <= scheduledAt) {
             showControlNoticeOnce(
                 "fantzawya_control_scheduled_notice_" + String(settings.scheduledStopAt),
                 String(settings.scheduleNoticeMessage || "Please save your study time before the update."),
