@@ -1653,7 +1653,6 @@ service cloud.firestore {
         && userId != request.auth.uid
         && exists(/databases/$(database)/documents/users/$(userId))
         && get(/databases/$(database)/documents/users/$(userId)).data.email.lower() != 'untiban59@gmail.com'
-        && !isFantzawyaOwnerWife()
         && request.resource.data.keys().hasOnly([
           'uid', 'active', 'permanent', 'expiresAt', 'reason',
           'issuedBy', 'issuedByRole', 'createdAt', 'updatedAt'
