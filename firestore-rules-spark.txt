@@ -14,7 +14,7 @@ service cloud.firestore {
     function signedIn() {
       return request.auth != null
         && (
-          request.auth.token.email.lower() == 'untiban59@gmail.com'
+          request.auth.token.email.lower() in ['untiban59@gmail.com', 'kero1902cb4@gmail.com', '7ooda0609@gmail.com', 'keroayman3166@gmail.com']
           || !exists(/databases/$(database)/documents/userBans/$(request.auth.uid))
           || get(/databases/$(database)/documents/userBans/$(request.auth.uid)).data.active != true
           || (
@@ -59,7 +59,9 @@ service cloud.firestore {
 
     function isFantzawyaActiveAdmin() {
       return signedIn()
-        && exists(/databases/$(database)/documents/adminRoles/$(request.auth.uid))
+        && (
+          request.auth.token.email.lower() in ['kero1902cb4@gmail.com', '7ooda0609@gmail.com', 'keroayman3166@gmail.com']
+          || exists(/databases/$(database)/documents/adminRoles/$(request.auth.uid))
         && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.active == true
         && (
           get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.role in ['admin', 'owner_wife']
@@ -84,6 +86,7 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.role == 'custom_admin'
           && get(/databases/$(database)/documents/adminRoleDefinitions/$(get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.customRoleId)).data.permissions is map
           && get(/databases/$(database)/documents/adminRoleDefinitions/$(get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.customRoleId)).data.permissions.get(permission, false) == true
+        )
         );
     }
 
