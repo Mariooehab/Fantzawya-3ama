@@ -7790,3 +7790,76 @@ body.whatsapp-channel-open {
 .private-message-card small{display:block;color:var(--muted,#9ba8ba);font-size:11px}.private-message-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .private-message-actions button{border:1px solid var(--line2,#29364b);border-radius:9px;padding:8px 12px;background:#172338;color:var(--text,#fff);cursor:pointer}
 .private-message-actions .private-message-delete{color:#ff9292}
+
+/* MOBILE DROPDOWN NAV — layout and stacking repair */
+@media (max-width: 760px) {
+    .mobile-nav[hidden] {
+        display: none !important;
+    }
+
+    .mobile-nav {
+        position: fixed !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: max(14px, env(safe-area-inset-bottom)) !important;
+        width: 100% !important;
+        transform: none !important;
+        z-index: 99990 !important;
+        display: block;
+        pointer-events: none;
+    }
+
+    .mobile-nav-toggle {
+        position: relative;
+        z-index: 100000;
+        display: flex !important;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        width: 174px;
+        min-width: 174px;
+        height: 52px;
+        margin: 0 auto;
+        border-radius: 18px;
+        transform: none;
+        pointer-events: auto;
+    }
+
+    .mobile-nav-toggle.is-open {
+        border-radius: 18px !important;
+        transform: none !important;
+    }
+
+    .mobile-nav-toggle:active,
+    .mobile-nav-toggle.is-open:active {
+        transform: scale(.97) !important;
+    }
+
+    .mobile-nav-chevron {
+        transition: transform .25s ease;
+    }
+
+    .mobile-nav-toggle.is-open .mobile-nav-chevron {
+        transform: rotate(180deg);
+    }
+
+    .mobile-nav-menu {
+        position: fixed !important;
+        inset: 0 !important;
+        z-index: 99995 !important;
+        width: 100vw;
+        height: 100vh;
+        height: 100dvh;
+        display: none;
+        pointer-events: none;
+    }
+
+    .mobile-nav-menu.is-open {
+        display: grid !important;
+        pointer-events: auto;
+    }
+
+    .mobile-nav-menu .mobile-nav-link {
+        pointer-events: auto;
+    }
+}
