@@ -3793,11 +3793,11 @@ function hideAntiCheatPrompt() {
 function showAntiCheatPrompt() {
     if (!antiCheatIsStudyRunning() || document.hidden || antiCheatOverlay?.style.display === "flex") return;
     ensureAntiCheatOverlay();
-    antiCheatDeadline = Date.now() + ANTI_CHEAT_CONFIRM_MS;
+    antiCheatDeadline = performance.now() + ANTI_CHEAT_CONFIRM_MS;
     antiCheatOverlay.style.display = "flex";
     const countdown = antiCheatOverlay.querySelector("#antiCheatCountdown");
     const updateCountdown = () => {
-        const remaining = Math.max(0, antiCheatDeadline - Date.now());
+        const remaining = Math.max(0, antiCheatDeadline - performance.now());
         const seconds = Math.ceil(remaining / 1000);
         countdown.textContent = `00:${String(seconds).padStart(2, "0")}`;
         if (remaining <= 0) {
