@@ -3053,7 +3053,6 @@ async function openFriendProfile(person, favorite) {
         menuBlock.hidden = person.uid === auth.currentUser?.uid;
         menuBlock.onclick = () => blockMember(person);
     }
-    const statsBox = document.getElementById("friendProfileStats");
     statsBox.textContent = "Loading study statistics...";
     document.getElementById("friendProfileToday").textContent = "—";
     document.getElementById("friendProfileWeek").textContent = "—";
