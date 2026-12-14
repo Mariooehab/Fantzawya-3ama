@@ -3737,6 +3737,106 @@ function renderTimerControls() {
     timerBreakMinutesInput.disabled = isSaving || prayerPendingActive;
 }
 
+/* ANTI-CHEAT: best-effort AFK protection (client-side; server rules remain authoritative). */
+const ANTI_CHEAT_IDLE_MS = 12 * 60 * 1000;
+const ANTI_CHEAT_CONFIRM_MS = 60 * 1000;
+let antiCheatLastActivity = (typeof performance !== "undefined" ? performance.now() : 0);
+let antiCheatPromptTimer = null;
+let antiCheatCountdownTimer = null;
+let antiCheatOverlay = null;
+let antiCheatDeadline = 0;
+
+function antiCheatIsStudyRunning() {
+    return Boolean(activeSession?.status === "running" && activeSession.phase !== "break");
+}
+
+function ensureAntiCheatOverlay() {
+    if (antiCheatOverlay) return antiCheatOverlay;
+    const style = document.createElement("style");
+    style.id = "antiCheatOverlayStyles";
+    style.textContent = `
+      #antiCheatOverlay{position:fixed;inset:0;z-index:99999;display:none;align-items:center;justify-content:center;padding:20px;background:rgba(5,10,18,.78);backdrop-filter:blur(7px)}
+      #antiCheatOverlay .anti-cheat-card{width:min(440px,100%);padding:28px;border:1px solid rgba(255,255,255,.14);border-radius:22px;background:#111a27;color:#f4f7fb;text-align:center;box-shadow:0 24px 80px rgba(0,0,0,.45)}
+      #antiCheatOverlay .anti-cheat-kicker{font-size:11px;letter-spacing:2px;font-weight:900;color:#e5b85c}
+      #antiCheatOverlay h2{margin:12px 0 8px;font-size:25px}
+      #antiCheatOverlay p{margin:0;color:#b8c3d1;line-height:1.6}
+      #antiCheatOverlay .anti-cheat-count{font-size:42px;font-weight:900;margin:18px 0;color:#e5b85c;font-variant-numeric:tabular-nums}
+      #antiCheatOverlay button{width:100%;border:0;border-radius:12px;padding:14px 18px;background:#20a36b;color:white;font-weight:900;cursor:pointer}
+    `;
+    document.head.appendChild(style);
+    antiCheatOverlay = document.createElement("div");
+    antiCheatOverlay.id = "antiCheatOverlay";
+    antiCheatOverlay.innerHTML = `
+      <div class="anti-cheat-card" role="dialog" aria-modal="true" aria-labelledby="antiCheatTitle">
+        <div class="anti-cheat-kicker">FANTZAWYA • STUDY CHECK</div>
+        <h2 id="antiCheatTitle">لسه بتذاكر؟</h2>
+        <p>بقالك فترة من غير أي نشاط. أكد وجودك عشان جلسة المذاكرة تفضل شغالة.</p>
+        <div class="anti-cheat-count" id="antiCheatCountdown">01:00</div>
+        <button type="button" id="antiCheatConfirm">أنا لسه بذاكر ✓</button>
+      </div>`;
+    document.body.appendChild(antiCheatOverlay);
+    antiCheatOverlay.querySelector("#antiCheatConfirm").addEventListener("click", () => {
+        antiCheatLastActivity = performance.now();
+        hideAntiCheatPrompt();
+    });
+    return antiCheatOverlay;
+}
+
+function hideAntiCheatPrompt() {
+    if (antiCheatPromptTimer) clearTimeout(antiCheatPromptTimer);
+    if (antiCheatCountdownTimer) clearInterval(antiCheatCountdownTimer);
+    antiCheatPromptTimer = null;
+    antiCheatCountdownTimer = null;
+    if (antiCheatOverlay) antiCheatOverlay.style.display = "none";
+}
+
+function showAntiCheatPrompt() {
+    if (!antiCheatIsStudyRunning() || document.hidden || antiCheatOverlay?.style.display === "flex") return;
+    ensureAntiCheatOverlay();
+    antiCheatDeadline = performance.now() + ANTI_CHEAT_CONFIRM_MS;
+    antiCheatOverlay.style.display = "flex";
+    const countdown = antiCheatOverlay.querySelector("#antiCheatCountdown");
+    const updateCountdown = () => {
+        const remaining = Math.max(0, antiCheatDeadline - performance.now());
+        const seconds = Math.ceil(remaining / 1000);
+        countdown.textContent = `00:${String(seconds).padStart(2, "0")}`;
+        if (remaining <= 0) {
+            hideAntiCheatPrompt();
+            if (antiCheatIsStudyRunning()) {
+                pauseStudySession();
+                setTimerMessage("Session automatically paused after the study activity check timed out.", true);
+            }
+        }
+    };
+    updateCountdown();
+    antiCheatCountdownTimer = setInterval(updateCountdown, 250);
+}
+
+function registerAntiCheatActivity() {
+    if (!antiCheatIsStudyRunning() || document.hidden) return;
+    antiCheatLastActivity = performance.now();
+    if (antiCheatOverlay?.style.display === "flex") hideAntiCheatPrompt();
+}
+
+["pointerdown", "keydown", "touchstart", "wheel"].forEach(eventName => {
+    document.addEventListener(eventName, registerAntiCheatActivity, { passive: true });
+});
+
+document.addEventListener("visibilitychange", () => {
+    if (document.hidden && antiCheatIsStudyRunning()) {
+        hideAntiCheatPrompt();
+        pauseStudySession();
+        setTimerMessage("Session paused because the study tab was hidden. Resume when you return.");
+    } else if (!document.hidden) {
+        antiCheatLastActivity = performance.now();
+    }
+});
+
+setInterval(() => {
+    if (!antiCheatIsStudyRunning() || document.hidden || antiCheatOverlay?.style.display === "flex") return;
+    if (performance.now() - antiCheatLastActivity >= ANTI_CHEAT_IDLE_MS) showAntiCheatPrompt();
+}, 5000);
+
 function startTimerTicker() {
     stopTimerTicker();
     if (activeSession?.status === "running" && prayerReminderIsPending()) {
@@ -3811,6 +3911,8 @@ async function startStudySession() {
         await setDoc(sessionRef, newSession);
         const now = Date.now();
 
+        antiCheatLastActivity = performance.now();
+        hideAntiCheatPrompt();
         activeSession = {
             id: sessionRef.id,
             mode: timerMode,
@@ -3957,6 +4059,8 @@ function resumeStudySession() {
     activeSession.pauseStartedAtMs = null;
     activeSession.phaseStartedAtMs = now;
     activeSession.status = "running";
+    antiCheatLastActivity = performance.now();
+    hideAntiCheatPrompt();
 
     saveLocalSession();
     renderTimerControls();

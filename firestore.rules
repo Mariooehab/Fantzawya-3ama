@@ -706,7 +706,10 @@ service cloud.firestore {
           'targetEndAt'
         ])
         && request.resource.data.endedAt == request.time
+        && request.resource.data.endedAt >= resource.data.startedAt
         && request.resource.data.status == 'completed'
+        && request.resource.data.plannedSeconds == resource.data.plannedSeconds
+        && request.resource.data.targetEndAt == resource.data.targetEndAt
         && request.resource.data.durationSeconds is int
         && request.resource.data.durationSeconds >= 1
         && request.resource.data.durationSeconds <= 31622400
