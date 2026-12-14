@@ -79,7 +79,7 @@ service cloud.firestore {
         || (
           isFantzawyaActiveAdmin()
           && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.role == 'admin'
-          && permission in ['manage_bans', 'deduct_time', 'view_activity_log']
+          && permission in ['manage_bans', 'deduct_time', 'view_activity_log', 'send_messages']
         )
         || (
           isFantzawyaActiveAdmin()
@@ -1759,7 +1759,7 @@ service cloud.firestore {
     // PRIVATE ADMIN MESSAGES: senders need the dedicated permission; recipients can only mark their own messages as read.
     match /privateMessages/{messageId} {
       allow create: if hasAdminPermission('send_messages')
-        && request.resource.data.keys().hasOnly(['recipientUid', 'recipientUsername', 'title', 'body', 'senderUid', 'senderName', 'senderRole', 'createdAt', 'read'])
+        && request.resource.data.keys().hasOnly(['recipientUid', 'recipientUsername', 'title', 'body', 'writtenBy', 'senderUid', 'senderName', 'senderRole', 'createdAt', 'read'])
         && request.resource.data.keys().hasAll(['recipientUid', 'recipientUsername', 'title', 'body', 'senderUid', 'senderName', 'senderRole', 'createdAt', 'read'])
         && request.resource.data.recipientUid is string
         && request.resource.data.recipientUid.size() > 0
@@ -1773,6 +1773,9 @@ service cloud.firestore {
         && request.resource.data.body is string
         && request.resource.data.body.size() >= 1
         && request.resource.data.body.size() <= 2000
+        && request.resource.data.writtenBy is string
+        && request.resource.data.writtenBy.size() >= 1
+        && request.resource.data.writtenBy.size() <= 80
         && request.resource.data.senderUid == request.auth.uid
         && request.resource.data.senderName is string
         && request.resource.data.senderName.size() <= 80
