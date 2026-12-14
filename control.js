@@ -129,12 +129,13 @@ $("loginForm").addEventListener("submit", async event => {
     const username = $("email").value.trim().replace(/^@/, "").toLowerCase();
     const email = CONTROL_LOGIN_USERS[username];
     if (!email) throw new Error("Unknown username. Check your Control Center username.");
-    const password = $("password").value;
+    const controlPassword = $("password").value;
+    const primaryPassword = $("primaryPassword").value;
     // Authenticate against the dedicated Control project, then establish the
     // owner session against the primary project for member/admin operations.
-    await signInWithEmailAndPassword(controlAuth, email, password);
+    await signInWithEmailAndPassword(controlAuth, email, controlPassword);
     try {
-      await signInWithEmailAndPassword(auth, PRIMARY_OWNER_EMAIL, password);
+      await signInWithEmailAndPassword(auth, PRIMARY_OWNER_EMAIL, primaryPassword);
     } catch (primaryError) {
       await signOut(controlAuth);
       throw new Error("Control login succeeded, but the primary Fantzawya owner login failed: " + (primaryError.message || primaryError));
@@ -148,7 +149,8 @@ $("loginForm").addEventListener("submit", async event => {
 });
 
 logoutBtn.addEventListener("click", async () => {
-  await signOut(controlAuth);
+  await Promise.allSettled([signOut(controlAuth), signOut(auth)]);
+  adminModuleStarted = false;
 });
 
 $("settingsForm").addEventListener("submit", async event => {
