@@ -1,4 +1,4 @@
-import { controlAuth, controlDb } from "./firebase.js";
+import { auth, db, controlDb } from "./firebase.js";
 import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
@@ -45,9 +45,9 @@ function setAuthenticatedView(user) {
   logoutBtn.classList.toggle("hidden", !allowed);
   if (!allowed && user) {
     status(loginStatus, "This account is not authorized for the control center.", "error");
-    signOut(controlAuth).catch(console.error);
+    signOut(auth).catch(console.error);
   }
-  if (allowed) startSettingsListener();
+  if (allowed) { startSettingsListener(); if (!adminModuleStarted) { adminModuleStarted = true; import("./control-admin.js").then(module => module.initControlAdmin({ auth, db, role: currentAdminRole })).catch(error => { console.error(error); status($("adminStatus"), "Admin tools failed to load: " + error.message, "error"); }); } }
   else {
     stopListening?.();
     stopListening = null;
@@ -104,7 +104,7 @@ $("loginForm").addEventListener("submit", async event => {
   try {
     const email = $("email").value.trim().toLowerCase();
     if (!ALLOWED_EMAILS.has(email)) throw new Error("This account is not authorized for the control center.");
-    await signInWithEmailAndPassword(controlAuth, email, $("password").value);
+    await signInWithEmailAndPassword(auth, email, $("password").value);
     status(loginStatus, "Signed in.", "ok");
   } catch (error) {
     status(loginStatus, error.message || "Sign in failed.", "error");
@@ -113,11 +113,11 @@ $("loginForm").addEventListener("submit", async event => {
   }
 });
 
-logoutBtn.addEventListener("click", () => signOut(controlAuth));
+logoutBtn.addEventListener("click", () => signOut(auth));
 
 $("settingsForm").addEventListener("submit", async event => {
   event.preventDefault();
-  if (!isAuthorized(controlAuth.currentUser)) {
+  if (!currentAdminRole) {
     status(saveStatus, "Authorized account required.", "error");
     return;
   }
@@ -143,7 +143,7 @@ $("settingsForm").addEventListener("submit", async event => {
     webTitle: $("webTitle").value.trim(),
     webMessage: $("webMessage").value.trim(),
     updatedAt: serverTimestamp(),
-    updatedBy: controlAuth.currentUser.email
+    updatedBy: auth.currentUser.email
   };
   saveBtn.disabled = true;
   isSaving = true;
@@ -160,4 +160,4 @@ $("settingsForm").addEventListener("submit", async event => {
   }
 });
 
-onAuthStateChanged(controlAuth, setAuthenticatedView);
+onAuthStateChanged(auth, setAuthenticatedView);
