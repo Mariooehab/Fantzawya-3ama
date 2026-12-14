@@ -494,7 +494,7 @@ let startingSession = false;
 let appPopupResolver = null;
 let appPopupLastMessage = "";
 
-function showAppPopup(text, { error = false, confirm = false, title = "Fantzawya", okLabel = null, cancelLabel = "Cancel" } = {}) {
+function showAppPopup(text, { error = false, confirm = false, title = "Fantzawya", okLabel = null, cancelLabel = "Cancel", contactUrl = "", contactLabel = "CONTACT ADMIN" } = {}) {
     const modal = document.getElementById("appMessageModal");
     if (!modal) return Promise.resolve(true);
     if (appPopupResolver) { appPopupResolver(false); appPopupResolver = null; }
@@ -505,6 +505,8 @@ function showAppPopup(text, { error = false, confirm = false, title = "Fantzawya
     document.getElementById("appMessageCancel").hidden = !confirm;
     document.getElementById("appMessageCancel").textContent = cancelLabel;
     document.getElementById("appMessageOk").textContent = okLabel || (confirm ? "Confirm" : "OK");
+    const contactLink = document.getElementById("appMessageContact");
+    if (contactLink) { contactLink.hidden = !contactUrl; contactLink.href = contactUrl || "#"; contactLink.textContent = contactLabel; }
     modal.hidden = false;
     modal.setAttribute("aria-hidden", "false");
     return new Promise(resolve => { appPopupResolver = resolve; });
@@ -828,27 +830,34 @@ loginForm.addEventListener("submit", async event => {
 /* DASHBOARD */
 let accountBanUnsubscribe = null;
 let accountBanHandledUid = null;
+const BAN_CONTACT_URL = "https://wa.me/201289243824?text=" + encodeURIComponent("Hello Fantzawya Admin, I need help reviewing my account ban.");
+function isAccountBanActive(ban = {}) {
+    const expiresAt = ban.expiresAt?.toMillis?.() || 0;
+    return ban.active === true && (ban.reviewRequired === true || ban.permanent === true || expiresAt > Date.now());
+}
+function getAccountBanUntilText(ban = {}) {
+    if (ban.reviewRequired === true) return "Your account is restricted pending admin review.";
+    if (ban.permanent === true) return "This ban is permanent.";
+    return "Ban ends: " + new Date(ban.expiresAt?.toMillis?.() || 0).toLocaleString();
+}
 
 function watchAccountBan(user) {
     accountBanUnsubscribe?.();
     accountBanUnsubscribe = onSnapshot(doc(db, "userBans", user.uid), async snapshot => {
         if (auth.currentUser?.uid !== user.uid || !snapshot.exists()) return;
         const ban = snapshot.data() || {};
-        const expiresAt = ban.expiresAt?.toMillis?.() || 0;
-        const activeBan = ban.active === true && (ban.permanent === true || expiresAt > Date.now());
+        const activeBan = isAccountBanActive(ban);
         if (!activeBan || accountBanHandledUid === user.uid) return;
         accountBanHandledUid = user.uid;
         dashboard.hidden = true;
         mobileNav.hidden = true;
         authContainer.hidden = true;
-        const untilText = ban.permanent === true
-            ? "This ban is permanent."
-            : "Ban ends: " + new Date(expiresAt).toLocaleString();
+        const untilText = getAccountBanUntilText(ban);
         const reasonText = String(ban.reason || "No reason was provided.");
         try { await signOut(auth); } catch (error) { console.error("Could not sign out banned member:", error); }
         await showAppPopup(
             "Your account has been banned from Fantzawya 3ama.\n\nReason: " + reasonText + "\n\n" + untilText,
-            { error: true, title: "ACCOUNT BANNED", okLabel: "CLOSE" }
+            { error: true, title: "ACCOUNT BANNED", okLabel: "CLOSE", contactUrl: BAN_CONTACT_URL }
         );
         accountBanHandledUid = null;
         authContainer.hidden = false;
@@ -864,12 +873,9 @@ async function loadDashboard(user, fallbackUsername = "") {
         if (auth.currentUser?.uid !== user.uid) return false;
         if (banSnapshot.exists()) {
             const ban = banSnapshot.data() || {};
-            const expiresAt = ban.expiresAt?.toMillis?.() || 0;
-            const activeBan = ban.active === true && (ban.permanent === true || expiresAt > Date.now());
+            const activeBan = isAccountBanActive(ban);
             if (activeBan) {
-                const untilText = ban.permanent === true
-                    ? "This ban is permanent."
-                    : "Ban ends: " + new Date(expiresAt).toLocaleString();
+                const untilText = getAccountBanUntilText(ban);
                 const reasonText = String(ban.reason || "No reason was provided.");
                 dashboard.hidden = true;
                 mobileNav.hidden = true;
@@ -877,7 +883,7 @@ async function loadDashboard(user, fallbackUsername = "") {
                 await signOut(auth);
                 await showAppPopup(
                     "Your account has been banned from Fantzawya 3ama.\n\nReason: " + reasonText + "\n\n" + untilText,
-                    { error: true, title: "ACCOUNT BANNED", okLabel: "CLOSE" }
+                    { error: true, title: "ACCOUNT BANNED", okLabel: "CLOSE", contactUrl: BAN_CONTACT_URL }
                 );
                 authContainer.hidden = false;
                 return false;
@@ -3885,14 +3891,44 @@ function showAntiCheatPrompt() {
         countdown.textContent = `00:${String(seconds).padStart(2, "0")}`;
         if (remaining <= 0) {
             hideAntiCheatPrompt();
-            if (antiCheatIsStudyRunning()) {
-                pauseStudySession();
-                setTimerMessage("Session automatically paused after the study activity check timed out.", true);
-            }
+            if (antiCheatIsStudyRunning()) void applyAfkReviewRestriction();
         }
     };
     updateCountdown();
     antiCheatCountdownTimer = setInterval(updateCountdown, 250);
+}
+
+async function applyAfkReviewRestriction() {
+    const user = auth.currentUser;
+    const session = activeSession;
+    if (!user || !session?.id || !antiCheatIsStudyRunning()) return;
+    const actualNow = Date.now();
+    const now = prayerReminderIsPending() ? Math.min(actualNow, Number(prayerPending?.dueAtMs) || actualNow) : actualNow;
+    if (session.status === "running") advanceManualTimer(session, now);
+    const elapsedSeconds = Math.max(0, Math.floor(getStudyElapsedMilliseconds(session, now) / 1000));
+    const pausedSeconds = Math.max(0, Math.floor(getPausedMilliseconds(session) / 1000));
+    if (elapsedSeconds < 1) { pauseStudySession(); setTimerMessage("The activity check expired, but no completed study time could be saved. Please contact an admin.", true); return; }
+    try {
+        await updateDoc(doc(db, "studySessions", session.id), {
+            endedAt: serverTimestamp(), status: "completed", durationSeconds: elapsedSeconds,
+            plannedSeconds: ["countdown", "until"].includes(session.mode) ? session.plannedSeconds : 0, pausedSeconds
+        });
+        localStorage.removeItem(getTimerStorageKey(user.uid));
+        stopTimerTicker(); activeSession = null; finishingSession = false; renderTimerControls();
+        timerState.textContent = "SESSION COMPLETED"; timerDisplay.textContent = formatDuration(elapsedSeconds);
+        timerProgress.style.setProperty("--progress", "100%"); timerModeCaption.textContent = "COMPLETED STUDY TIME";
+        await setDoc(doc(db, "userBans", user.uid), {
+            uid: user.uid, active: true, permanent: false, expiresAt: null, reviewRequired: true,
+            banType: "afk_review",
+            reason: "The study activity check was not confirmed before the countdown expired. This is a review restriction, not a cheating verdict.",
+            issuedBy: user.uid, issuedByRole: "member", createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+        });
+        setTimerMessage("Your completed study time was saved. Account access is now pending admin review.");
+        await signOut(auth);
+    } catch (error) {
+        console.error("Could not save AFK review restriction:", error);
+        setTimerMessage("Could not complete the activity-check restriction (" + (error.code || error.message || "error") + "). Please contact an admin.", true);
+    }
 }
 
 function registerAntiCheatActivity() {
@@ -7393,8 +7429,7 @@ async function fantzawyaOpenAdminPanel() {
         const profileByUid = new Map(profilesSnapshot.docs.map(item => [item.id, item.data()]));
         const adminRoleByUid = new Map(adminRolesSnapshot.docs.map(item => [item.id, item.data()]));
         const banByUid = new Map(bansSnapshot.docs.map(item => [item.id, item.data()]));
-        const activeBans = [...banByUid.values()].filter(ban => ban.active === true
-            && (ban.permanent === true || (ban.expiresAt?.toMillis?.() || 0) > Date.now()));
+        const activeBans = [...banByUid.values()].filter(ban => isAccountBanActive(ban));
         const members = profilesSnapshot.docs.map(item => ({
             uid: item.id,
             profile: item.data() || {},
@@ -7541,8 +7576,7 @@ async function fantzawyaOpenAdminPanel() {
                     ? (roleDefinitionsSnapshot.docs.find(item => item.id === member.role.customRoleId)?.data() || {})
                     : {};
                 const expires = member.ban?.expiresAt?.toDate?.();
-                const isBanned = member.ban?.active === true
-                    && (member.ban.permanent === true || (expires && expires.getTime() > Date.now()));
+                const isBanned = isAccountBanActive(member.ban || {});
 
                 const nameLine = fantzawyaAdminElement("div", "fantz-admin-member-name-line");
                 nameLine.append(fantzawyaAdminElement("strong", "", username));
@@ -7805,6 +7839,8 @@ async function fantzawyaOpenAdminPanel() {
                         active: true,
                         permanent,
                         expiresAt,
+                        reviewRequired: false,
+                        banType: "manual",
                         reason: reason.slice(0, 500),
                         issuedBy: actor.uid,
                         issuedByRole,
@@ -7845,7 +7881,7 @@ async function fantzawyaOpenAdminPanel() {
                 if (isProtectedBanTarget(member) || !member.ban) return false;
                 const ban = member.ban;
                 const expiry = ban.expiresAt?.toMillis?.() || 0;
-                return ban.active === true && (ban.permanent === true || expiry > Date.now());
+                return isAccountBanActive(ban);
             });
 
             if (!activeBanEntries.length) {
@@ -7863,9 +7899,9 @@ async function fantzawyaOpenAdminPanel() {
                     const details = fantzawyaAdminElement("div", "fantz-admin-row-details");
                     details.append(
                         fantzawyaAdminElement("strong", "", member.profile.username || "Member"),
-                        fantzawyaAdminElement("small", "", ban.permanent
-                            ? "PERMANENT BAN"
-                            : "UNTIL " + new Date(expiryMs).toLocaleString()),
+                        fantzawyaAdminElement("small", "", ban.reviewRequired === true
+                            ? "PENDING ADMIN REVIEW"
+                            : ban.permanent ? "PERMANENT BAN" : "UNTIL " + new Date(expiryMs).toLocaleString()),
                         fantzawyaAdminElement("p", "fantz-admin-ban-reason", "Reason: " + (ban.reason || "No reason recorded."))
                     );
                     const unbanButton = fantzawyaAdminElement("button", "fantz-admin-action is-credit", "LIFT BAN");
@@ -7882,6 +7918,7 @@ async function fantzawyaOpenAdminPanel() {
                                 active: false,
                                 permanent: false,
                                 expiresAt: null,
+                                reviewRequired: false,
                                 issuedBy: auth.currentUser.uid,
                                 issuedByRole: unbanIssuerRole,
                                 updatedAt: serverTimestamp()
@@ -7908,7 +7945,33 @@ async function fantzawyaOpenAdminPanel() {
                             unbanButton.disabled = false;
                         }
                     });
-                    row.append(details, unbanButton);
+                    const banActions = [unbanButton];
+                    if (ban.permanent !== true) {
+                        const makePermanentButton = fantzawyaAdminElement("button", "fantz-admin-action is-danger", "MAKE PERMANENT");
+                        makePermanentButton.type = "button";
+                        makePermanentButton.addEventListener("click", async () => {
+                            if (!fantzawyaCanAdmin("manage_bans")) return;
+                            if (!await appConfirm("Convert " + (member.profile.username || "this member") + "'s restriction to a permanent ban?")) return;
+                            makePermanentButton.disabled = true;
+                            try {
+                                const actor = auth.currentUser;
+                                const issuerRole = isOwnerAccount(actor) ? "owner" : fantzawyaAdminRole === "owner_wife" ? "owner_wife" : "admin";
+                                const batch = writeBatch(db);
+                                batch.update(doc(db, "userBans", member.uid), { permanent: true, expiresAt: null, reviewRequired: false, banType: "manual", issuedBy: actor.uid, issuedByRole: issuerRole, updatedAt: serverTimestamp() });
+                                batch.update(doc(db, "publicProfiles", member.uid), { isBanned: true, banExpiresAt: null, banPermanent: true, updatedAt: serverTimestamp() });
+                                await batch.commit();
+                                await fantzawyaLogAdminActivity({ action: "ban", targetUid: member.uid, targetUsername: member.profile.username || member.uid, details: "Restriction converted to permanent ban. Reason: " + (ban.reason || "No reason recorded.") });
+                                appAlert("Restriction converted to a permanent ban.");
+                                await fantzawyaOpenAdminPanelRefresh();
+                            } catch (error) {
+                                console.error("Could not convert ban to permanent:", error);
+                                appAlert("Could not convert ban (" + (error.code || error.message || "error") + ").");
+                                makePermanentButton.disabled = false;
+                            }
+                        });
+                        banActions.push(makePermanentButton);
+                    }
+                    row.append(details, ...banActions);
                     activeBanList.append(row);
                 });
             }
