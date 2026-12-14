@@ -61,7 +61,7 @@ async function setAuthenticatedView(user) {
     status(loginStatus, "This account is not authorized for the control center.", "error");
     signOut(auth).catch(console.error);
   }
-  if (allowed) { startSettingsListener(); if (!adminModuleStarted) { adminModuleStarted = true; import("./control-admin.js").then(module => module.initControlAdmin({ auth, db, role: currentAdminRole })).catch(error => { console.error(error); status($("adminStatus"), "Admin tools failed to load: " + error.message, "error"); }); } }
+  if (allowed) { startSettingsListener(); if (!adminModuleStarted) { adminModuleStarted = true; import("./control-admin.js").then(module => module.initControlAdmin({ auth, db, role: currentAdminRole })).catch(error => { console.error(error); status($("adminStatus"), "Admin tools failed to load: " + error.message, "error"); }); import("./admin-community.js").then(module => module.initAdminCommunity({ auth, controlDb, role: currentAdminRole })).catch(error => { console.error(error); status($("adminProfileStatus"), "Community tools failed: " + error.message, "error"); }); } }
   else {
     stopListening?.();
     stopListening = null;
