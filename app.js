@@ -325,19 +325,20 @@ if (window.Capacitor?.isNativePlatform?.()) {
 
 /* PAGE NAVIGATION */
 function showPage(pageName) {
-    const validPages = ["overview", "study", "prayers", "exams", "challenges", "leaderboard", "friends", "league", "todo", "backlog", "profile", "admin"];
+    const validPages = ["overview", "study", "prayers", "exams", "challenges", "leaderboard", "friends", "blocks", "league", "todo", "backlog", "profile", "admin"];
     const canOpenPrayerPage = pageName !== "prayers" || currentProfile?.religion === "muslim";
     const canOpenAdminPage = pageName !== "admin" || ["owner", "owner_wife", "admin", "custom_admin"].includes(fantzawyaAdminRole);
     const selected = validPages.includes(pageName) && canOpenPrayerPage && canOpenAdminPage ? pageName : "overview";
     document.querySelectorAll(".app-page").forEach(page => page.classList.toggle("active", page.dataset.page === selected));
     document.querySelectorAll("[data-page]").forEach(link => link.classList.toggle("active", link.dataset.page === selected));
-    const titles = { overview: "Dashboard", study: "Study Timer", prayers: "Prayers", exams: "Exam Countdown", challenges: "Study Session", leaderboard: "All-time Leaderboard", friends: "Friends", league: "Study League", todo: "To-do & Notes", backlog: "المتراكم", profile: "My Profile", admin: "Admin Control Center" };
+    const titles = { overview: "Dashboard", study: "Study Timer", prayers: "Prayers", exams: "Exam Countdown", challenges: "Study Session", leaderboard: "All-time Leaderboard", friends: "Friends", blocks: "Blocked Members", league: "Study League", todo: "To-do & Notes", backlog: "المتراكم", profile: "My Profile", admin: "Admin Control Center" };
     const heading = document.querySelector(".topbar h2");
     if (heading) heading.textContent = titles[selected];
     if (history.replaceState) history.replaceState(null, "", `#${selected}`);
     window.scrollTo({ top: 0, behavior: "smooth" });
     if (selected === "prayers") updatePrayerPage();
     if (selected === "backlog") backlogController.load();
+    if (selected === "blocks") loadBlockedMembers();
 }
 document.querySelectorAll(".nav-link[data-page], .mobile-nav-link[data-page]").forEach(link => {
     link.addEventListener("click", event => {
@@ -2666,7 +2667,11 @@ async function searchFriend() {
         const matches = await getDocs(query(collection(db, "publicProfiles"), where("usernameLower", "==", username.toLowerCase())));
         const found = matches.docs.find(item => item.id !== user.uid);
         if (!found) { result.textContent = "No member found with that username."; return; }
-        const person = found.data();
+        const person = { ...found.data(), uid: found.id };
+        if (await isBlockedBetween(user.uid, person.uid)) {
+            result.textContent = "This member is unavailable because one of you blocked the other.";
+            return;
+        }
         const card = document.createElement("div"); card.className = "friend-person-row";
         const avatar = document.createElement("div"); avatar.className = "friend-avatar";
         avatar.textContent = (person.username || "U").charAt(0).toUpperCase();
@@ -6703,6 +6708,8 @@ async function loadLeagueRanking() {
     list.textContent = activeLeagueData.rankingFromZero === true ? "Calculating study time since each member joined..." : "Calculating all-time study totals...";
     try {
         const members = new Map((activeLeagueData.memberUids || []).map(uid => [uid, { uid, username: "Member" }]));
+        const blockedUids = await getBlockedMemberUids(auth.currentUser.uid);
+        blockedUids.forEach(uid => members.delete(uid));
         const memberUids = [...members.keys()];
         // Restrict both activity reads to this league's members. Reading the
         // entire studySessions collection here caused unnecessary reads that
