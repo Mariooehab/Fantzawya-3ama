@@ -417,6 +417,7 @@ service cloud.firestore {
           'studyTimeZone',
           'isOwner',
           'showCompletedHistory',
+          'isPrivate',
           'updatedAt'
         ])
         && request.resource.data.keys().hasAll([
@@ -447,13 +448,15 @@ service cloud.firestore {
           || request.resource.data.showMeOnLeaderboard is bool)
         && (!('showCompletedHistory' in request.resource.data)
           || request.resource.data.showCompletedHistory is bool)
+        && (!('isPrivate' in request.resource.data)
+          || request.resource.data.isPrivate is bool)
         && request.resource.data.updatedAt == request.time;
 
       // Members may edit normal profile fields, but only the Website Owner can change isAdmin.
       allow update: if owner(userId)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'username', 'usernameLower', 'avatarUrl', 'coverUrl',
-          'studyTimeZone', 'isOwner', 'showMeOnLeaderboard', 'showCompletedHistory', 'updatedAt'
+          'studyTimeZone', 'isOwner', 'showMeOnLeaderboard', 'showCompletedHistory', 'isPrivate', 'updatedAt'
         ])
         && request.resource.data.keys().hasAll([
           'uid', 'username', 'usernameLower', 'avatarUrl', 'coverUrl', 'updatedAt'
@@ -478,6 +481,8 @@ service cloud.firestore {
           || request.resource.data.showMeOnLeaderboard is bool)
         && (!('showCompletedHistory' in request.resource.data)
           || request.resource.data.showCompletedHistory is bool)
+        && (!('isPrivate' in request.resource.data)
+          || request.resource.data.isPrivate is bool)
         && request.resource.data.updatedAt == request.time;
 
       allow update: if hasAdminPermission('manage_bans')
@@ -524,6 +529,23 @@ service cloud.firestore {
         && request.resource.data.studyTimeCreditUpdatedAt == request.time;
 
       allow delete: if false;
+    }
+
+    // MEMBER BLOCKS
+    match /blocks/{blockId} {
+      allow read: if signedIn()
+        && (resource.data.blockerUid == request.auth.uid
+          || resource.data.blockedUid == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['blockerUid', 'blockedUid', 'createdAt'])
+        && request.resource.data.keys().hasAll(['blockerUid', 'blockedUid', 'createdAt'])
+        && request.resource.data.blockerUid == request.auth.uid
+        && request.resource.data.blockedUid is string
+        && request.resource.data.blockedUid != request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && blockId == request.auth.uid + '_' + request.resource.data.blockedUid;
+      allow delete: if signedIn() && resource.data.blockerUid == request.auth.uid;
+      allow update: if false;
     }
 
     // FRIEND REQUESTS
