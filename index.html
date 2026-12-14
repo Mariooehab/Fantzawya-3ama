@@ -405,6 +405,8 @@
                     <span class="nav-notification-badge" id="friendsNavBadge" hidden>0</span>
                 </a>
 
+                <a class="nav-link" data-page="blocks" href="#blocks"><span class="nav-icon">🚫</span>Blocks</a>
+
                 <a class="nav-link" data-page="league" href="#league">
                     <span class="nav-icon"><svg class="svg-icon"><use href="#icon-crown"></use></svg></span>
                     League
@@ -1165,6 +1167,14 @@
                 </section>
             </section>
 
+            <!-- BLOCKS -->
+            <section class="app-page" data-page="blocks" id="page-blocks">
+                <section class="community-section">
+                    <div class="section-heading"><div><span class="section-kicker">YOUR ACCOUNT CONTROLS</span><h3>Blocked Members</h3></div></div>
+                    <article class="panel"><p class="panel-description">Members you block are hidden from your community views. You can unblock them here.</p><div class="friends-list" id="blockedUsersList">Loading blocked members...</div></article>
+                </section>
+            </section>
+
             <!-- LEAGUE -->
             <section class="app-page" data-page="league" id="page-league">
 
@@ -1534,6 +1544,14 @@
 
                                 <div class="leaderboard-visibility-control profile-history-visibility-control">
                                     <div class="leaderboard-visibility-copy">
+                                        <strong>Account privacy</strong>
+                                        <span id="accountPrivacyStatus" aria-live="polite">Checking your privacy...</span>
+                                    </div>
+                                    <button class="leaderboard-visibility-btn" id="accountPrivacyBtn" type="button" aria-pressed="false">MAKE PRIVATE</button>
+                                </div>
+
+                                <div class="leaderboard-visibility-control profile-history-visibility-control">
+                                    <div class="leaderboard-visibility-copy">
                                         <strong>Completed history visibility</strong>
                                         <span id="completedHistoryVisibilityStatus" aria-live="polite">
                                             Checking your visibility...
@@ -1843,6 +1861,8 @@
                 <small>Friends</small>
                 <b class="nav-notification-badge mobile-notification-badge" id="mobileFriendsNavBadge" hidden>0</b>
             </a>
+
+            <a class="mobile-nav-link" data-page="blocks" href="#blocks"><span>🚫</span><small>Blocks</small></a>
 
             <a class="mobile-nav-link" data-page="league" href="#league">
                 <span><svg class="svg-icon"><use href="#icon-crown"></use></svg></span>
