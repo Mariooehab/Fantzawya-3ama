@@ -2,6 +2,7 @@ import { controlAuth, controlDb } from "./firebase.js";
 import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
   signOut
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
 import {
@@ -120,6 +121,28 @@ $("loginForm").addEventListener("submit", async event => {
     status(loginStatus, error.message || "Sign in failed.", "error");
   } finally {
     if (button) button.disabled = false;
+  }
+});
+
+$("registerControlBtn")?.addEventListener("click", async () => {
+  const username = $("email").value.trim().replace(/^@/, "").toLowerCase();
+  const email = CONTROL_LOGIN_USERS[username];
+  const password = $("password").value;
+  if (!email) return status(loginStatus, "Only the authorized Control username can be registered.", "error");
+  if (password.length < 6) return status(loginStatus, "Password must contain at least 6 characters.", "error");
+  const button = $("registerControlBtn");
+  button.disabled = true;
+  status(loginStatus, "Creating your separate Control account…");
+  try {
+    await createUserWithEmailAndPassword(controlAuth, email, password);
+    status(loginStatus, "Control account created and signed in.", "ok");
+  } catch (error) {
+    const message = error.code === "auth/email-already-in-use"
+      ? "The Control account already exists. Use Sign in."
+      : (error.message || "Could not create Control account.");
+    status(loginStatus, message, "error");
+  } finally {
+    button.disabled = false;
   }
 });
 
