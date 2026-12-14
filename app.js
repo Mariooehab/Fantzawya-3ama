@@ -280,6 +280,8 @@ let dismissedWebUpdateKey = "";
 let latestWebUpdateKey = "";
 try { dismissedWebUpdateKey = localStorage.getItem("fantzawyaDismissedWebUpdate") || ""; } catch {}
 function getWebUpdateKey(data = {}) {
+    const announcementId = String(data.webAnnouncementId || "").trim();
+    if (announcementId) return "announcement:" + announcementId;
     const version = String(data.webVersion || "").trim();
     if (version) return "version:" + version;
     // A fallback key ensures the close button still works if no version was entered.
