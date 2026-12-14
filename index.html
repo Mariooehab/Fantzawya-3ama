@@ -117,6 +117,15 @@
             transform: translateY(-2px);
         }
     </style>
+    <style>
+        .friend-profile-more { position: relative; margin: 8px 0; text-align: right; }
+        .friend-profile-more > summary { display: inline-grid; place-items: center; width: 38px; height: 34px; border: 1px solid rgba(255,255,255,.16); border-radius: 10px; cursor: pointer; list-style: none; font-size: 25px; line-height: 1; }
+        .friend-profile-more > summary::-webkit-details-marker { display: none; }
+        .friend-profile-more-menu { position: absolute; z-index: 5; right: 0; top: 40px; min-width: 170px; display: grid; gap: 5px; padding: 8px; border: 1px solid rgba(255,255,255,.14); border-radius: 12px; background: #17212b; box-shadow: 0 12px 30px rgba(0,0,0,.35); }
+        .friend-profile-more-menu button { padding: 10px 12px; border: 0; border-radius: 8px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+        .friend-profile-more-menu button:hover { background: rgba(255,255,255,.09); }
+        .friend-profile-more[hidden], .friend-profile-more-menu button[hidden] { display: none !important; }
+    </style>
 </head>
 
 <body>
