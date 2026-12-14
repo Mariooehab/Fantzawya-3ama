@@ -250,3 +250,31 @@ body{padding-bottom:130px}
 .private-message-card small{display:block;color:var(--muted);font-size:11px}.private-message-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .private-message-actions button{border:1px solid var(--line2);border-radius:9px;padding:8px 12px;background:#172338;color:var(--text);cursor:pointer}
 .private-message-actions .private-message-delete{color:#ff9292}
+
+
+/* Mobile Control Center navigation: compact bottom dropdown button */
+.control-nav-toggle{display:none}
+@media(max-width:560px){
+  body{padding-bottom:100px}
+  .control-nav-toggle{
+    display:flex;position:fixed;left:50%;bottom:max(12px,env(safe-area-inset-bottom));transform:translateX(-50%);
+    z-index:100;align-items:center;justify-content:center;gap:14px;width:min(220px,calc(100% - 48px));height:52px;
+    border:1px solid #91a5ff70;border-radius:17px;background:linear-gradient(135deg,#26395c,#101a2d);
+    color:#fff;font:900 12px Outfit,system-ui,sans-serif;letter-spacing:1.3px;
+    box-shadow:0 8px 0 #080e19,0 15px 30px #0009;cursor:pointer
+  }
+  .control-nav-toggle b{font-size:20px;transition:transform .25s}
+  .control-nav-toggle.is-open b{transform:rotate(180deg)}
+  .control-nav{
+    top:auto!important;bottom:76px!important;left:12px!important;right:12px!important;width:auto!important;
+    max-height:min(58vh,430px);overflow-y:auto!important;overflow-x:hidden!important;
+    display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px!important;
+    padding:14px!important;border-radius:20px!important;
+    transform:translateY(calc(100% + 110px));opacity:0;visibility:hidden;pointer-events:none;
+    transition:transform .28s ease,opacity .22s ease,visibility .22s;
+  }
+  .control-nav.is-open{transform:translateY(0);opacity:1;visibility:visible;pointer-events:auto}
+  .control-nav a{min-width:0!important;max-width:none!important;flex:none!important;padding:9px 4px!important;font-size:9px!important}
+  .control-nav a .ico{width:31px!important;height:31px!important;font-size:16px!important}
+  .control-nav .nav-pill{display:none}
+}
