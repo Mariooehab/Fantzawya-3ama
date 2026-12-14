@@ -197,6 +197,11 @@ $("settingsForm").addEventListener("submit", async event => {
 });
 
 onAuthStateChanged(controlAuth, setAuthenticatedView);
+// Firebase restores each project session independently; retry admin initialization
+// when the primary-project owner session finishes restoring after a page reload.
+onAuthStateChanged(auth, () => {
+  if (controlAuth.currentUser) setAuthenticatedView(controlAuth.currentUser);
+});
 
 /* ====== 3D Bottom Nav + Tabs for Fantzawya Control Center ====== */
 (function () {
