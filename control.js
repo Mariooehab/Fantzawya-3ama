@@ -1,4 +1,4 @@
-import { auth, db, controlAuth, controlDb } from "./firebase.js";
+import { controlAuth, controlDb } from "./firebase.js";
 import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
@@ -16,7 +16,7 @@ const CONTROL_LOGIN_USERS = {
   f3admins: "untiban59@gmail.com"
 };
 
-const OWNER_EMAIL = "untiban59@gmail.com";
+const OWNER_EMAIL = "f3admins@fantzawya-control.com";
 let currentAdminRole = null;
 let adminModuleStarted = false;
 const settingsRef = doc(controlDb, "appUpdates", "latest");
@@ -34,19 +34,8 @@ async function isAuthorized(user) {
   currentAdminRole = null;
   if (!user) return false;
   const email = (user.email || "").trim().toLowerCase();
-  if (email === OWNER_EMAIL) { currentAdminRole = "owner"; return true; }
-  const FULL_DASHBOARD_EMAILS = ["kero1902cb4@gmail.com", "7ooda0609@gmail.com", "keroayman3166@gmail.com"];
-  if (FULL_DASHBOARD_EMAILS.includes(email)) { currentAdminRole = "admin"; return true; }
-  const roleSnap = await getDoc(doc(db, "adminRoles", user.uid));
-  const role = roleSnap.exists() ? roleSnap.data() : null;
-  if (!role?.active) return false;
-  if (role.role === "owner_wife") currentAdminRole = "owner_wife";
-  else if (role.role === "admin") currentAdminRole = "admin";
-  else if (role.role === "custom_admin" && role.customRoleId) {
-    const definitionSnap = await getDoc(doc(db, "adminRoleDefinitions", role.customRoleId));
-    if (!definitionSnap.exists() || definitionSnap.data()?.active !== true) return false;
-    currentAdminRole = "custom_admin";
-  } else return false;
+  if (email !== "f3admins@fantzawya-control.com") return false;
+  currentAdminRole = "owner";
   return true;
 }
 
@@ -63,10 +52,9 @@ async function setAuthenticatedView(user) {
   logoutBtn.classList.toggle("hidden", !allowed);
   if (!allowed && user) {
     status(loginStatus, "This account is not authorized for the control center.", "error");
-    signOut(auth).catch(console.error);
     signOut(controlAuth).catch(console.error);
   }
-  if (allowed) { startSettingsListener(); if (!adminModuleStarted) { adminModuleStarted = true; import("./control-admin.js").then(module => module.initControlAdmin({ auth, db, role: currentAdminRole })).catch(error => { console.error(error); status($("adminStatus"), "Admin tools failed to load: " + error.message, "error"); }); } }
+  if (allowed) { startSettingsListener(); }
   else {
     stopListening?.();
     stopListening = null;
@@ -125,14 +113,8 @@ $("loginForm").addEventListener("submit", async event => {
     const email = CONTROL_LOGIN_USERS[username];
     if (!email) throw new Error("Unknown username. Check your Control Center username.");
     const password = $("password").value;
-    // One shared password signs into the primary and control Firebase projects.
-    await signInWithEmailAndPassword(auth, email, password);
-    try {
-      await signInWithEmailAndPassword(controlAuth, email, password);
-    } catch (controlError) {
-      await signOut(auth).catch(() => {});
-      throw controlError;
-    }
+    // Control Center uses its own Firebase Authentication account only.
+    await signInWithEmailAndPassword(controlAuth, "f3admins@fantzawya-control.com", password);
     status(loginStatus, "Signed in.", "ok");
   } catch (error) {
     status(loginStatus, error.message || "Sign in failed.", "error");
@@ -142,7 +124,7 @@ $("loginForm").addEventListener("submit", async event => {
 });
 
 logoutBtn.addEventListener("click", async () => {
-  await Promise.allSettled([signOut(auth), signOut(controlAuth)]);
+  await signOut(controlAuth);
 });
 
 $("settingsForm").addEventListener("submit", async event => {
@@ -173,7 +155,7 @@ $("settingsForm").addEventListener("submit", async event => {
     webTitle: $("webTitle").value.trim(),
     webMessage: $("webMessage").value.trim(),
     updatedAt: serverTimestamp(),
-    updatedBy: auth.currentUser.email
+    updatedBy: controlAuth.currentUser.email
   };
   saveBtn.disabled = true;
   isSaving = true;
@@ -190,7 +172,7 @@ $("settingsForm").addEventListener("submit", async event => {
   }
 });
 
-onAuthStateChanged(auth, setAuthenticatedView);
+onAuthStateChanged(controlAuth, setAuthenticatedView);
 
 /* ====== 3D Bottom Nav + Tabs for Fantzawya Control Center ====== */
 (function () {
