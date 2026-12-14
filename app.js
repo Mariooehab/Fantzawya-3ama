@@ -226,13 +226,12 @@ function startMaintenanceModeListener() {
         doc(controlDb, "appUpdates", "latest"),
         snapshot => renderMaintenanceMode(snapshot.exists() ? snapshot.data() : {}),
         error => {
-            console.error("Maintenance mode status could not be verified:", error);
-            const title = document.getElementById("maintenanceModeTitle");
-            const messageText = document.getElementById("maintenanceModeMessage");
-            if (title) title.textContent = "Connection Check Required";
-            if (messageText) messageText.textContent = "We couldn't verify whether Fantzawya 3ama is available. Connect to the internet and try again.";
-            maintenanceOverlay.hidden = false;
-            maintenanceModeActive = true;
+            // The control project is an optional control plane. If it is
+            // unavailable (for example, rules are not published yet), never
+            // take the public study website offline.
+            console.error("Maintenance settings unavailable; keeping the website accessible:", error);
+            maintenanceOverlay.hidden = true;
+            maintenanceModeActive = false;
         }
     );
 }
