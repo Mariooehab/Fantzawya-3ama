@@ -76,7 +76,7 @@ function initOwnerNotices(uid) {
         if(!item){notice.hidden=true;activeId="";return;}
         activeId=item.id;
         notice.querySelector("#ownerPersonalNoticeTitle").textContent=item.title||"A message for you";
-        notice.querySelector("#ownerPersonalNoticeMessage").textContent=(item.body||"")+"\\n\\nWREITEN BY: "+(item.writtenBy||item.senderName||"Fantzawya Team");
+        notice.querySelector("#ownerPersonalNoticeMessage").textContent=(item.body||"")+"\n\nWREITEN BY: "+(item.writtenBy||item.senderName||"Fantzawya Team");
         notice.hidden=false;
     },error=>console.error("Owner notice listener failed",error));
 }
