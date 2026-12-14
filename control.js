@@ -30,6 +30,16 @@ const saveBtn = $("saveBtn");
 let stopListening = null;
 let isSaving = false;
 
+// This standalone account controls only the separate Control Firebase project.
+// Hide primary-project administration tools because they require primary-project authorization.
+document.querySelectorAll("#controlNav a").forEach((link, index) => {
+  if (index > 2) link.hidden = true;
+});
+const primaryAdminOverview = document.getElementById("adminOverview");
+const primaryAdminTools = document.getElementById("adminTools");
+if (primaryAdminOverview) primaryAdminOverview.hidden = true;
+if (primaryAdminTools) primaryAdminTools.hidden = true;
+
 async function isAuthorized(user) {
   currentAdminRole = null;
   if (!user) return false;
