@@ -278,3 +278,20 @@ body{padding-bottom:130px}
   .control-nav a .ico{width:31px!important;height:31px!important;font-size:16px!important}
   .control-nav .nav-pill{display:none}
 }
+
+
+/* Admin identity, team directory and private team chat */
+.community-panel{scroll-margin-top:110px}
+.admin-profile-card{display:flex;align-items:center;gap:14px;padding:15px;border:1px solid var(--line2);border-radius:15px;background:#0b1422;margin-top:14px}
+.admin-profile-avatar{width:54px;height:54px;flex:none;border-radius:16px;object-fit:cover;background:#263754;display:grid;place-items:center;font-size:20px;font-weight:900}
+.admin-profile-card strong,.admin-profile-card small{display:block}.admin-profile-card small{color:var(--muted);margin-top:4px}
+.admin-chat-messages{display:flex;flex-direction:column;gap:10px;max-height:480px;overflow:auto;padding:12px;border:1px solid var(--line);border-radius:14px;background:#080e18}
+.admin-chat-message{max-width:min(82%,680px);padding:11px 13px;border:1px solid var(--line2);border-radius:14px;background:#152238;align-self:flex-start}
+.admin-chat-message.mine{align-self:flex-end;background:#1b3040;border-color:#477b78}
+.admin-chat-message strong{font-size:12px}.admin-chat-message p{margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.6}.admin-chat-message small{color:var(--muted);font-size:10px}
+.admin-chat-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;margin-top:12px;align-items:end}
+.admin-chat-form textarea{min-height:48px}
+.admin-profile-dialog{width:min(520px,calc(100% - 28px));max-height:85vh;overflow:auto;padding:22px;border:1px solid var(--line2);border-radius:20px;background:#101a2a;color:var(--text);box-shadow:0 25px 90px #000b}
+.admin-profile-dialog::backdrop{background:#02050bd9;backdrop-filter:blur(5px)}
+.admin-profile-dialog>.btn{display:block;margin-left:auto}
+@media(max-width:560px){.admin-chat-form{grid-template-columns:1fr}.admin-chat-form button{width:100%}.admin-chat-message{max-width:94%}}
