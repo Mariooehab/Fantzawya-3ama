@@ -35,8 +35,12 @@ async function isAuthorized(user) {
   const role = roleSnap.exists() ? roleSnap.data() : null;
   if (!role?.active) return false;
   if (role.role === "owner_wife" && (user.email || "").toLowerCase() === OWNER_WIFE_EMAIL) currentAdminRole = "owner_wife";
-  else if (["admin", "custom_admin"].includes(role.role)) currentAdminRole = role.role;
-  else return false;
+  else if (role.role === "admin") currentAdminRole = "admin";
+  else if (role.role === "custom_admin" && role.customRoleId) {
+    const definitionSnap = await getDoc(doc(db, "adminRoleDefinitions", role.customRoleId));
+    if (!definitionSnap.exists() || definitionSnap.data()?.active !== true) return false;
+    currentAdminRole = "custom_admin";
+  } else return false;
   return true;
 }
 
