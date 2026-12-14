@@ -46,27 +46,7 @@ service cloud.firestore {
     // Dedicated gate for managing admin assignments.
     function canManageAdminRoles() { return isFantzawyaAdmin(); }
 
-
-    function isFantzawyaActiveAdmin() {
-      return signedIn()
-        && exists(/databases/$(database)/documents/adminRoles/$(request.auth.uid))
-        && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.active == true
-        && (
-          get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.role in ['admin', 'owner_wife']
-          || (
-            get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.role == 'custom_admin'
-            && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.customRoleId is string
-            && exists(/databases/$(database)/documents/adminRoleDefinitions/$(get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.customRoleId))
-            && get(/databases/$(database)/documents/adminRoleDefinitions/$(get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.customRoleId)).data.active == true
-          )
-        );
-    }
-
     function hasAdminPermission(permission) { return isFantzawyaAdmin(); }
-
-    function isFantzawyaAdmin() {
-      return isFantzawyaOwner() || isFantzawyaActiveAdmin();
-    }
 
     function owner(userId) {
       return signedIn() && request.auth.uid == userId;
