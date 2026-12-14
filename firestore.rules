@@ -1598,11 +1598,12 @@ service cloud.firestore {
         && request.resource.data.color.size() == 7
         && request.resource.data.active is bool
         && request.resource.data.permissions is map
-        && request.resource.data.permissions.keys().hasOnly(['manage_bans', 'deduct_time', 'view_activity_log', 'add_time'])
+        && request.resource.data.permissions.keys().hasOnly(['manage_bans', 'deduct_time', 'view_activity_log', 'add_time', 'send_messages'])
         && (!('manage_bans' in request.resource.data.permissions) || request.resource.data.permissions.manage_bans is bool)
         && (!('deduct_time' in request.resource.data.permissions) || request.resource.data.permissions.deduct_time is bool)
         && (!('view_activity_log' in request.resource.data.permissions) || request.resource.data.permissions.view_activity_log is bool)
         && (!('add_time' in request.resource.data.permissions) || request.resource.data.permissions.add_time is bool)
+        && (!('send_messages' in request.resource.data.permissions) || request.resource.data.permissions.send_messages is bool)
         && request.resource.data.updatedAt == request.time;
       allow delete: if isFantzawyaOwner();
     }
@@ -1754,5 +1755,39 @@ service cloud.firestore {
         hasAdminPermission('add_time') && resource.data.get('adjustmentType', 'deduction') == 'credit'
       );
     }
+
+    // PRIVATE ADMIN MESSAGES: senders need the dedicated permission; recipients can only mark their own messages as read.
+    match /privateMessages/{messageId} {
+      allow create: if hasAdminPermission('send_messages')
+        && request.resource.data.keys().hasOnly(['recipientUid', 'recipientUsername', 'title', 'body', 'senderUid', 'senderName', 'senderRole', 'createdAt', 'read'])
+        && request.resource.data.keys().hasAll(['recipientUid', 'recipientUsername', 'title', 'body', 'senderUid', 'senderName', 'senderRole', 'createdAt', 'read'])
+        && request.resource.data.recipientUid is string
+        && request.resource.data.recipientUid.size() > 0
+        && request.resource.data.recipientUid != request.auth.uid
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.recipientUid))
+        && request.resource.data.recipientUsername is string
+        && request.resource.data.recipientUsername.size() <= 40
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 1
+        && request.resource.data.title.size() <= 100
+        && request.resource.data.body is string
+        && request.resource.data.body.size() >= 1
+        && request.resource.data.body.size() <= 2000
+        && request.resource.data.senderUid == request.auth.uid
+        && request.resource.data.senderName is string
+        && request.resource.data.senderName.size() <= 80
+        && request.resource.data.senderRole is string
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.read == false;
+      allow read: if request.auth != null
+        && (resource.data.recipientUid == request.auth.uid || hasAdminPermission('send_messages'));
+      allow update: if request.auth != null
+        && resource.data.recipientUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'readAt'])
+        && request.resource.data.read == true
+        && request.resource.data.readAt == request.time;
+      allow delete: if request.auth != null && resource.data.recipientUid == request.auth.uid;
+    }
+
   }
 }
