@@ -2999,6 +2999,8 @@ async function openFriendProfile(person, favorite) {
     else avatar.style.removeProperty("--custom-role-color");
     document.getElementById("friendProfileUsername").textContent = `@${person.username || "member"}`;
     const isPrivateProfile = person.isPrivate === true && person.uid !== auth.currentUser?.uid;
+    friendName.hidden = isPrivateProfile;
+    document.getElementById("friendProfileUsername").hidden = isPrivateProfile;
     personProfileHistoryVisible = !isPrivateProfile && person.showCompletedHistory !== false;
     const friendHistoryPanel = document.getElementById("friendProfileHistoryPanel");
     if (friendHistoryPanel) friendHistoryPanel.hidden = isPrivateProfile || !personProfileHistoryVisible;
@@ -3011,7 +3013,7 @@ async function openFriendProfile(person, favorite) {
     const banStatus = document.getElementById("friendProfileBanStatus");
     const banExpiry = person.banExpiresAt?.toMillis?.() || 0;
     const currentlyBanned = person.isBanned === true && (!banExpiry || banExpiry > Date.now());
-    banStatus.hidden = !currentlyBanned;
+    banStatus.hidden = isPrivateProfile || !currentlyBanned;
     if (currentlyBanned) {
         const isPermanentBan = person.banPermanent === true || !banExpiry;
         const banLines = [
@@ -3040,7 +3042,7 @@ async function openFriendProfile(person, favorite) {
     if (menuAdd) {
         menuAdd.hidden = !isLeaderboardVisitor;
         menuAdd.textContent = "Add friend";
-        menuAdd.onclick = () => sendFriendRequest(person, addFriendButton);
+        menuAdd.onclick = () => sendFriendRequest(person, menuAdd);
     }
     if (menuFavorite) {
         menuFavorite.hidden = person.uid === auth.currentUser?.uid;
