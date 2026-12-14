@@ -13,7 +13,6 @@ import {
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 
 const OWNER_EMAIL = "untiban59@gmail.com";
-const OWNER_WIFE_EMAIL = "jroro1681@gmail.com";
 let currentAdminRole = null;
 let adminModuleStarted = false;
 const settingsRef = doc(controlDb, "appUpdates", "latest");
@@ -34,7 +33,7 @@ async function isAuthorized(user) {
   const roleSnap = await getDoc(doc(db, "adminRoles", user.uid));
   const role = roleSnap.exists() ? roleSnap.data() : null;
   if (!role?.active) return false;
-  if (role.role === "owner_wife" && (user.email || "").toLowerCase() === OWNER_WIFE_EMAIL) currentAdminRole = "owner_wife";
+  if (role.role === "owner_wife") currentAdminRole = "owner_wife";
   else if (role.role === "admin") currentAdminRole = "admin";
   else if (role.role === "custom_admin" && role.customRoleId) {
     const definitionSnap = await getDoc(doc(db, "adminRoleDefinitions", role.customRoleId));
