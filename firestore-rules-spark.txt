@@ -42,20 +42,7 @@ service cloud.firestore {
     }
 
     // Dedicated gate for managing admin assignments.
-    function canManageAdminRoles() {
-      return request.auth != null
-        && (
-          request.auth.token.email.lower() == 'untiban59@gmail.com'
-          || (
-            request.auth.token.email.lower() == 'jroro1681@gmail.com'
-            && exists(/databases/$(database)/documents/adminRoles/$(request.auth.uid))
-            && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.active == true
-            && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.role == 'owner_wife'
-            && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.email == 'jroro1681@gmail.com'
-          )
-        );
-    }
-
+    function canManageAdminRoles() { return isFantzawyaAdmin(); }
 
     function isFantzawyaActiveAdmin() {
       return signedIn()
@@ -74,21 +61,7 @@ service cloud.firestore {
         );
     }
 
-    function hasAdminPermission(permission) {
-      return isFantzawyaOwnerOrWife()
-        || (
-          isFantzawyaActiveAdmin()
-          && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.role == 'admin'
-          && permission in ['manage_bans', 'deduct_time', 'view_activity_log']
-        )
-        || (
-          isFantzawyaActiveAdmin()
-          && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.role == 'custom_admin'
-          && get(/databases/$(database)/documents/adminRoleDefinitions/$(get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.customRoleId)).data.permissions is map
-          && get(/databases/$(database)/documents/adminRoleDefinitions/$(get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.customRoleId)).data.permissions.get(permission, false) == true
-        )
-        );
-    }
+    function hasAdminPermission(permission) { return isFantzawyaAdmin(); }
 
     function isFantzawyaAdmin() {
       return isFantzawyaOwner() || isFantzawyaActiveAdmin();
