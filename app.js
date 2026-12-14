@@ -2800,10 +2800,12 @@ async function loadFriends(uid) {
             row.append(title, actions); requestsList.append(row);
         });
         friendsList.replaceChildren();
-        const friendUids = [...new Set([
+        const allFriendUids = [...new Set([
             ...acceptedA.docs.map(d => d.data().senderUid === uid ? d.data().recipientUid : d.data().senderUid),
             ...acceptedB.docs.map(d => d.data().senderUid === uid ? d.data().recipientUid : d.data().senderUid)
         ])];
+        const blockedUids = await getBlockedMemberUids(uid);
+        const friendUids = allFriendUids.filter(friendUid => !blockedUids.has(friendUid));
         if (!friendUids.length) friendsList.textContent = "No friends yet. Search for a username to add someone!";
         const publicProfiles = await Promise.all(friendUids.map(friendUid =>
             runFirestoreOperation("read publicProfiles/{friendUid} for Friends",
@@ -2955,13 +2957,18 @@ function ensureFriendProfileModal() {
     let modal = document.getElementById("friendProfileModal");
     if (modal) return modal;
     modal = document.createElement("div"); modal.id = "friendProfileModal"; modal.className = "friend-profile-modal"; modal.hidden = true;
-    modal.innerHTML = `<div class="friend-profile-backdrop" data-close-friend-profile></div><section class="friend-profile-card" role="dialog" aria-modal="true" aria-labelledby="friendProfileName"><button class="friend-profile-close" type="button" data-close-friend-profile aria-label="Close">×</button><div id="friendProfileCover" class="friend-profile-cover"></div><div id="friendProfileAvatar" class="friend-profile-avatar"></div><h3 id="friendProfileName">Friend</h3><p id="friendProfileUsername"></p><p id="friendProfileBanStatus" class="friend-profile-ban-status" hidden></p><div id="friendProfileStats" class="friend-profile-stats"></div><p class="friend-profile-daily">Today: <strong id="friendProfileToday">0s</strong> · Last 7 days: <strong id="friendProfileWeek">0s</strong></p><section class="friend-profile-history" id="friendProfileHistoryPanel"><h4>Study Sessions</h4><div id="friendProfileStudyHistory" class="study-session-history">Loading study history...</div></section><div class="friend-profile-actions"><button id="friendProfileAdd" class="community-action-btn" type="button" hidden>ADD FRIEND</button><button id="friendProfileFavorite" class="community-action-btn" type="button">☆ FAVORITE</button><button id="friendProfileRemove" class="mini-action danger-action" type="button">REMOVE FRIEND</button></div><div class="friend-profile-invite"><label for="friendInviteLeague">Invite to a league</label><select id="friendInviteLeague"><option value="">Loading your leagues...</option></select><button id="friendInviteCopy" class="community-action-btn" type="button">SEND LEAGUE INVITE</button><p id="friendInviteStatus" class="community-note"></p></div></section>`;
+    modal.innerHTML = `<div class="friend-profile-backdrop" data-close-friend-profile></div><section class="friend-profile-card" role="dialog" aria-modal="true" aria-labelledby="friendProfileName"><button class="friend-profile-close" type="button" data-close-friend-profile aria-label="Close">×</button><div id="friendProfileCover" class="friend-profile-cover"></div><div id="friendProfileAvatar" class="friend-profile-avatar"></div><h3 id="friendProfileName">Friend</h3><p id="friendProfileUsername"></p><details class="friend-profile-more"><summary aria-label="Profile actions">⋯</summary><div class="friend-profile-more-menu"><button id="friendProfileMenuAdd" type="button">Add friend</button><button id="friendProfileMenuFavorite" type="button">☆ Star friend</button><button id="friendProfileMenuBlock" type="button">Block</button></div></details><p id="friendProfileBanStatus" class="friend-profile-ban-status" hidden></p><div id="friendProfileStats" class="friend-profile-stats"></div><p class="friend-profile-daily">Today: <strong id="friendProfileToday">0s</strong> · Last 7 days: <strong id="friendProfileWeek">0s</strong></p><section class="friend-profile-history" id="friendProfileHistoryPanel"><h4>Study Sessions</h4><div id="friendProfileStudyHistory" class="study-session-history">Loading study history...</div></section><div class="friend-profile-actions"><button id="friendProfileAdd" class="community-action-btn" type="button" hidden>ADD FRIEND</button><button id="friendProfileFavorite" class="community-action-btn" type="button">☆ FAVORITE</button><button id="friendProfileRemove" class="mini-action danger-action" type="button">REMOVE FRIEND</button></div><div class="friend-profile-invite"><label for="friendInviteLeague">Invite to a league</label><select id="friendInviteLeague"><option value="">Loading your leagues...</option></select><button id="friendInviteCopy" class="community-action-btn" type="button">SEND LEAGUE INVITE</button><p id="friendInviteStatus" class="community-note"></p></div></section>`;
     document.body.append(modal);
     modal.addEventListener("click", event => { if (event.target.closest("[data-close-friend-profile]")) closeFriendProfileModal(); });
     return modal;
 }
 
 async function openFriendProfile(person, favorite) {
+    const currentUid = auth.currentUser?.uid;
+    if (person?.uid && currentUid && await isBlockedBetween(currentUid, person.uid)) {
+        appAlert("This profile is unavailable because one of you blocked the other.");
+        return;
+    }
     stopFriendStudyStats();
     const modal = ensureFriendProfileModal();
     modal.hidden = false;
@@ -3020,6 +3027,25 @@ async function openFriendProfile(person, favorite) {
     favoriteButton.hidden = favorite === null || person.uid === auth.currentUser?.uid;
     removeFriendButton.hidden = favorite === null || person.uid === auth.currentUser?.uid;
     addFriendButton.onclick = () => sendFriendRequest(person, addFriendButton);
+    const menuAdd = document.getElementById("friendProfileMenuAdd");
+    const menuFavorite = document.getElementById("friendProfileMenuFavorite");
+    const menuBlock = document.getElementById("friendProfileMenuBlock");
+    const menu = document.querySelector(".friend-profile-more");
+    if (menu) menu.hidden = person.uid === auth.currentUser?.uid;
+    if (menuAdd) {
+        menuAdd.hidden = !isLeaderboardVisitor;
+        menuAdd.textContent = "Add friend";
+        menuAdd.onclick = () => sendFriendRequest(person, addFriendButton);
+    }
+    if (menuFavorite) {
+        menuFavorite.hidden = person.uid === auth.currentUser?.uid;
+        menuFavorite.textContent = favorite ? "★ Unstar friend" : "☆ Star friend";
+        menuFavorite.onclick = async () => { await toggleFriendFavorite(person.uid, !favorite); closeFriendProfileModal(); };
+    }
+    if (menuBlock) {
+        menuBlock.hidden = person.uid === auth.currentUser?.uid;
+        menuBlock.onclick = () => blockMember(person);
+    }
     const statsBox = document.getElementById("friendProfileStats");
     statsBox.textContent = "Loading study statistics...";
     document.getElementById("friendProfileToday").textContent = "—";
@@ -3054,6 +3080,91 @@ async function openFriendProfile(person, favorite) {
             status.textContent = `Could not send invitation (${error.code || error.message}).`;
         }
     };
+}
+
+async function getBlockedMemberUids(uid = auth.currentUser?.uid) {
+    if (!uid) return new Set();
+    const [outgoing, incoming] = await Promise.all([
+        getDocs(query(collection(db, "blocks"), where("blockerUid", "==", uid))),
+        getDocs(query(collection(db, "blocks"), where("blockedUid", "==", uid)))
+    ]);
+    const blocked = new Set();
+    outgoing.forEach(item => blocked.add(item.data().blockedUid));
+    incoming.forEach(item => blocked.add(item.data().blockerUid));
+    return blocked;
+}
+
+async function isBlockedBetween(uid, otherUid) {
+    if (!uid || !otherUid || uid === otherUid) return false;
+    const [outgoing, incoming] = await Promise.all([
+        getDocs(query(collection(db, "blocks"), where("blockerUid", "==", uid), where("blockedUid", "==", otherUid))),
+        getDocs(query(collection(db, "blocks"), where("blockerUid", "==", otherUid), where("blockedUid", "==", uid)))
+    ]);
+    return !outgoing.empty || !incoming.empty;
+}
+
+async function blockMember(person) {
+    const uid = auth.currentUser?.uid;
+    if (!uid || !person?.uid || uid === person.uid) return;
+    if (!await appConfirm("Block " + (person.username || "this member") + "? They will disappear from your community views.")) return;
+    try {
+        await setDoc(doc(db, "blocks", uid + "_" + person.uid), {
+            blockerUid: uid,
+            blockedUid: person.uid,
+            createdAt: serverTimestamp()
+        });
+        closeFriendProfileModal();
+        await Promise.all([loadFriends(uid), loadBlockedMembers(uid), loadWeeklyLeaderboard(uid)]);
+        appAlert("Member blocked.");
+    } catch (error) {
+        console.error("Could not block member:", error);
+        appAlert("Could not block member (" + (error.code || error.message) + "). Publish the latest Firestore Rules.");
+    }
+}
+
+async function unblockMember(blockedUid) {
+    const uid = auth.currentUser?.uid;
+    if (!uid || !blockedUid) return;
+    try {
+        await deleteDoc(doc(db, "blocks", uid + "_" + blockedUid));
+        await Promise.all([loadBlockedMembers(uid), loadFriends(uid), loadWeeklyLeaderboard(uid)]);
+    } catch (error) {
+        console.error("Could not unblock member:", error);
+        appAlert("Could not unblock member (" + (error.code || error.message) + ").");
+    }
+}
+
+async function loadBlockedMembers(uid = auth.currentUser?.uid) {
+    const list = document.getElementById("blockedUsersList");
+    if (!list || !uid) return;
+    list.textContent = "Loading blocked members...";
+    try {
+        const snapshot = await getDocs(query(collection(db, "blocks"), where("blockerUid", "==", uid)));
+        list.replaceChildren();
+        if (snapshot.empty) {
+            list.textContent = "You have not blocked anyone.";
+            return;
+        }
+        for (const item of snapshot.docs) {
+            const data = item.data();
+            const profile = await getDoc(doc(db, "publicProfiles", data.blockedUid));
+            const person = profile.exists() ? profile.data() : {};
+            const row = document.createElement("div");
+            row.className = "friend-list-row";
+            const name = document.createElement("strong");
+            name.textContent = person.username || "Fantzawya member";
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "mini-action";
+            button.textContent = "UNBLOCK";
+            button.addEventListener("click", () => unblockMember(data.blockedUid));
+            row.append(name, button);
+            list.append(row);
+        }
+    } catch (error) {
+        console.error("Could not load blocked members:", error);
+        list.textContent = "Could not load blocked members (" + (error.code || "error") + ").";
+    }
 }
 
 async function toggleFriendFavorite(friendUid, favorite) {
@@ -5937,6 +6048,7 @@ async function loadWeeklyLeaderboard(currentUid) {
             if (data.uid && data.username) sessionNames.set(data.uid, data.username);
         });
         const profiles = new Map(profilesSnapshot.docs.map(item => [item.id, item.data()]));
+        const blockedUids = await getBlockedMemberUids(currentUid);
         leaderboardVisibilityEnabled = profiles.get(currentUid)?.showMeOnLeaderboard !== false;
         updateLeaderboardVisibilityButton(leaderboardVisibilityEnabled);
         completedHistoryVisibilityEnabled = profiles.get(currentUid)?.showCompletedHistory !== false;
@@ -5949,7 +6061,7 @@ async function loadWeeklyLeaderboard(currentUid) {
             recordsByUser.get(record.uid).push(record);
         });
         const ranked = [...recordsByUser.entries()]
-            .filter(([uid]) => profiles.get(uid)?.showMeOnLeaderboard !== false && profiles.get(uid)?.isPrivate !== true)
+            .filter(([uid]) => profiles.get(uid)?.showMeOnLeaderboard !== false && profiles.get(uid)?.isPrivate !== true && !blockedUids.has(uid))
             .map(([uid, userRecords]) => {
             const profile = profiles.get(uid) || {};
             const stats = calculateStudyStatistics(userRecords, profile.studyTimeZone || "UTC");
@@ -6023,6 +6135,10 @@ async function loadWeeklyLeaderboard(currentUid) {
 let leaderboardVisibilityEnabled = true;
 let completedHistoryVisibilityEnabled = true;
 let accountPrivateEnabled = false;
+
+document.getElementById("page-blocks")?.addEventListener("click", event => {
+    if (event.target.closest("#page-blocks")) loadBlockedMembers();
+});
 
 function updateAccountPrivacyButton(isPrivate) {
     const button = document.getElementById("accountPrivacyBtn");
