@@ -19,7 +19,8 @@
     <div class="hero"><div class="eyebrow">PRIVATE ACCESS</div><h2>Owner sign in.</h2><p>Shared Control Center account.</p></div>
     <form id="loginForm" class="panel">
       <div class="field"><label for="email">Username</label><input id="email" type="text" autocomplete="username" required value="f3admins" placeholder="Enter your control username"></div>
-      <div class="field"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required></div>
+      <div class="field"><label for="password">Control account password</label><input id="password" type="password" autocomplete="current-password" required></div>
+      <div class="field"><label for="primaryPassword">Primary owner account password</label><input id="primaryPassword" type="password" autocomplete="current-password" required><small>Used only to access members, admins, bans and study data in the main Fantzawya Firebase project.</small></div>
       <button class="btn save" type="submit">Sign in securely</button>
       <p id="loginStatus" class="status" aria-live="polite"></p>
     </form>
