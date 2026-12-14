@@ -1683,7 +1683,7 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
 
-      allow update: if hasAdminPermission('manage_bans')
+      allow create, update: if hasAdminPermission('manage_bans')
         && userId != request.auth.uid
         && exists(/databases/$(database)/documents/users/$(userId))
         && get(/databases/$(database)/documents/users/$(userId)).data.email.lower() != 'untiban59@gmail.com'
