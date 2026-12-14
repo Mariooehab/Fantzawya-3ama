@@ -120,3 +120,113 @@ textarea{min-height:90px;resize:vertical;line-height:1.65}input[type=datetime-lo
   .actions{position:static}
   .actions .save{width:100%}
 }
+
+/* ====== 3D Bottom Nav + Cards polish ======  (ضيفه في آخر ملف الـ CSS بتاعك) */
+
+body{padding-bottom:130px}
+
+/* ---------- Bottom 3D nav ---------- */
+.control-nav{
+  position:fixed;top:auto;bottom:14px;left:0;right:0;margin:0 auto;
+  width:min(980px,calc(100% - 24px));z-index:50;
+  display:flex;align-items:flex-end;justify-content:center;gap:6px;
+  padding:28px 10px 10px;min-height:0;
+  border:1px solid var(--line2);border-radius:24px;
+  background:linear-gradient(180deg,#16213af2,#0c1322f7);
+  backdrop-filter:blur(18px);
+  box-shadow:0 22px 50px #000a,0 -1px 0 #ffffff10 inset,0 0 0 1px #91a5ff10;
+  overflow-x:auto;overflow-y:hidden;scrollbar-width:none;
+  perspective:900px;
+}
+.control-nav::-webkit-scrollbar{display:none}
+.control-nav::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(115deg,transparent 40%,#ffffff0a 50%,transparent 60%);background-size:250% 100%;animation:navShine 7s linear infinite}
+@keyframes navShine{from{background-position:200% 0}to{background-position:-100% 0}}
+
+.control-nav a{
+  --rx:0deg;--ry:0deg;
+  position:relative;z-index:2;flex:1 1 0;min-width:76px;max-width:150px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
+  padding:10px 8px 9px;border-radius:16px;border:1px solid transparent;
+  color:var(--muted);font-size:10.5px;font-weight:700;text-align:center;white-space:nowrap;
+  transform-style:preserve-3d;
+  transform:perspective(600px) rotateX(var(--rx)) rotateY(var(--ry));
+  transition:transform .25s cubic-bezier(.2,.9,.3,1.2),color .2s,background .2s;
+}
+.control-nav a::before{display:none}
+.control-nav a .ico{
+  display:grid;place-items:center;width:38px;height:38px;border-radius:13px;font-size:19px;
+  background:linear-gradient(145deg,#233351,#141d31);
+  border:1px solid #ffffff12;
+  box-shadow:0 6px 0 #0a101c,0 10px 16px #0007;           /* سُمك 3D */
+  transform:translateZ(18px);
+  transition:transform .3s cubic-bezier(.2,.9,.3,1.3),box-shadow .3s,background .3s;
+}
+.control-nav a .lbl{transform:translateZ(8px);transition:.25s}
+.control-nav a:hover{color:var(--text);background:transparent;border-color:transparent}
+.control-nav a:hover .ico{transform:translateZ(26px) translateY(-4px)}
+
+.control-nav a.active{color:#fff}
+.control-nav a.active .ico{
+  background:linear-gradient(145deg,var(--blue),var(--cyan));
+  box-shadow:0 3px 0 #3d4f9c,0 14px 22px #69e2d140,0 0 24px #91a5ff55;
+  transform:translateZ(34px) translateY(-9px) scale(1.12);
+  animation:icoFloat 2.6s ease-in-out infinite;
+}
+.control-nav a.active .lbl{transform:translateZ(14px) translateY(-4px)}
+@keyframes icoFloat{50%{transform:translateZ(34px) translateY(-13px) scale(1.12)}}
+.control-nav a:active .ico{transform:translateZ(8px) translateY(3px) scale(.95);box-shadow:0 1px 0 #0a101c}
+
+/* البيل المتحركة تحت العنصر النشط */
+.nav-pill{
+  position:absolute;bottom:8px;height:calc(100% - 36px);z-index:1;border-radius:18px;
+  background:radial-gradient(120% 100% at 50% 0,#91a5ff2b,#69e2d10f 70%),#ffffff05;
+  border:1px solid #91a5ff40;box-shadow:0 0 30px #91a5ff1f inset;
+  transition:left .45s cubic-bezier(.3,1.3,.4,1),width .45s cubic-bezier(.3,1.3,.4,1);pointer-events:none
+}
+
+/* ---------- تبديل التابات ---------- */
+.tab-hidden{display:none!important}
+.tab-in{animation:tabIn .5s cubic-bezier(.2,.8,.2,1) both;transform-origin:50% 0}
+@keyframes tabIn{from{opacity:0;transform:perspective(1000px) rotateX(-8deg) translateY(22px)}to{opacity:1;transform:none}}
+
+/* زر الحفظ يطلع فوق الناف */
+.actions{bottom:112px}
+
+/* ---------- تظبيط الكاردس ---------- */
+.panel,.admin-panel{
+  padding:26px;border-radius:22px;
+  background:linear-gradient(160deg,#1a263b 0%,#111a2a 55%,#0f1624 100%);
+  border:1px solid #2a3a55;
+  box-shadow:0 18px 40px #0004,0 1px 0 #ffffff0d inset;
+  transition:transform .3s,border-color .3s,box-shadow .3s;
+}
+.panel:hover,.admin-panel:hover{border-color:#41567a;box-shadow:0 22px 48px #0006,0 1px 0 #ffffff12 inset}
+.panel::before{width:4px;border-radius:0 4px 4px 0}
+.panel-head{margin-bottom:22px;padding-bottom:16px}
+.panel h3,.admin-panel>h3{font-size:18px;letter-spacing:-.2px}
+.grid{gap:18px;margin-top:20px}
+.field input,.field textarea,.field select,.admin-grid input,.admin-grid textarea,.admin-grid select{background:#0a101b;border-color:#2b3b57}
+.field input:hover,.field textarea:hover,.field select:hover{border-color:#44587b}
+
+.admin-stat{position:relative;border-radius:18px;background:linear-gradient(150deg,#1a263b,#101827);border:1px solid #2a3a55;transition:.25s;overflow:hidden}
+.admin-stat::after{content:"";position:absolute;right:-30px;top:-30px;width:90px;height:90px;border-radius:50%;background:radial-gradient(#91a5ff30,transparent 70%)}
+.admin-stat:hover{transform:translateY(-4px);border-color:var(--blue);box-shadow:0 14px 30px #0005}
+.admin-stat strong{font-size:28px;background:linear-gradient(90deg,#fff,var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent}
+
+.admin-row{border-radius:14px;background:#0c1422;border:1px solid #243450;transition:.2s}
+.admin-row:hover{border-color:#41567a;background:#101a2c;transform:translateX(-2px)}
+.admin-row button{border-radius:9px}
+.switchrow{border-radius:15px;background:#0c1422;border-color:#243450}
+
+/* ---------- موبايل ---------- */
+@media(max-width:560px){
+  body{padding-bottom:120px}
+  .control-nav{bottom:8px;width:calc(100% - 16px);justify-content:flex-start;padding:26px 8px 8px}
+  .control-nav a{min-width:68px;font-size:10px}
+  .control-nav a .ico{width:34px;height:34px;font-size:17px}
+  .actions{position:sticky;bottom:100px}
+}
+@media(prefers-reduced-motion:reduce){
+  .control-nav::before,.control-nav a.active .ico,.tab-in{animation:none}
+}
