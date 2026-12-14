@@ -28,7 +28,7 @@ async function saveProfile(){
    tx.set(index,{uid,username,updatedAt:serverTimestamp()});
    tx.set(ref,{uid,email:ctx.auth.currentUser.email,username,displayName,avatarUrl,bio,roleLabel:ctx.role==="owner"?"Owner":ctx.role==="owner_wife"?"Owner's Wife":"Admin",createdAt:old.createdAt||serverTimestamp(),updatedAt:serverTimestamp()},{merge:true});
   });
-  profile={uid,email:ctx.auth.currentUser.email,username,displayName,avatarUrl,bio,roleLabel:ctx.role==="owner"?"Owner":ctx.role==="owner_wife"?"Owner's Wife":"Admin"};
+  profile={uid,email:verifiedEmail,username,displayName,avatarUrl,bio,roleLabel:ctx.role==="owner"?"Owner":ctx.role==="owner_wife"?"Owner's Wife":"Admin"};
   window.FantzawyaAdminIdentity=profile;renderOwnProfile();setStatus("adminProfileStatus","Profile saved successfully.","ok");
  }catch(e){setStatus("adminProfileStatus",e.message||"Could not save profile.","error");}
 }
