@@ -6117,8 +6117,10 @@ form {
 
     .mobile-nav {
         position: fixed;
-        right: 16px;
-        bottom: max(16px, env(safe-area-inset-bottom));
+        left: 50%;
+        right: auto;
+        bottom: max(14px, env(safe-area-inset-bottom));
+        transform: translateX(-50%);
         z-index: 9990;
         display: block;
         pointer-events: none;
@@ -6133,16 +6135,22 @@ form {
         z-index: 3;
         display: grid;
         place-items: center;
-        width: 64px;
-        height: 64px;
-        padding: 0;
-        margin-left: auto;
+        width: 174px;
+        height: 52px;
+        padding: 0 18px;
+        margin: 0 auto;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
         border: 2px solid var(--ink);
-        border-radius: 22px;
+        border-radius: 18px;
         background: var(--lime);
         color: var(--dark);
-        font-size: 0;
-        box-shadow: 5px 5px 0 var(--dark), 0 14px 30px rgba(0, 0, 0, .55);
+        font-size: 12px;
+        font-weight: 900;
+        letter-spacing: 1px;
+        box-shadow: 4px 4px 0 var(--dark), 0 10px 24px rgba(0, 0, 0, .45);
         transition: transform .35s var(--pop), border-radius .35s var(--pop), background .25s;
         animation: fabIn .7s var(--pop) both .2s;
     }
@@ -6174,10 +6182,9 @@ form {
         color: var(--dark);
     }
 
-    .mobile-nav-current,
-    .mobile-nav-chevron {
-        display: none;
-    }
+    .mobile-nav-current { display: inline; font-size: 11px; font-weight: 900; letter-spacing: 1px; }
+    .mobile-nav-chevron { display: block; width: 17px; height: 17px; }
+    .mobile-nav-chevron .svg-icon { width: 17px; height: 17px; }
 
     .mobile-nav-menu {
         position: fixed;
@@ -6213,11 +6220,11 @@ form {
 
     @keyframes menuReveal {
         from {
-            clip-path: circle(0 at calc(100% - 48px) calc(100% - 48px));
+            clip-path: circle(0 at 50% 100%);
         }
 
         to {
-            clip-path: circle(150% at calc(100% - 48px) calc(100% - 48px));
+            clip-path: circle(150% at 50% 100%);
         }
     }
 
