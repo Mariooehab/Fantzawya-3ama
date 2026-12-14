@@ -534,10 +534,8 @@ service cloud.firestore {
     // MEMBER BLOCKS
     match /blocks/{blockId} {
       allow read: if signedIn()
-        && ((resource.data.blockerUid == request.auth.uid
-          && request.query.where('blockerUid', '==', request.auth.uid))
-          || (resource.data.blockedUid == request.auth.uid
-          && request.query.where('blockedUid', '==', request.auth.uid)));
+        && (resource.data.blockerUid == request.auth.uid
+          || resource.data.blockedUid == request.auth.uid);
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly(['blockerUid', 'blockedUid', 'createdAt'])
         && request.resource.data.keys().hasAll(['blockerUid', 'blockedUid', 'createdAt'])
