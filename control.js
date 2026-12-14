@@ -1,5 +1,4 @@
-import { auth, db, controlAuth, controlDb } from "./firebase.js";
-import { initControlAdmin } from "./control-admin.js";
+import { controlAuth, controlDb } from "./firebase.js";
 import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
@@ -16,11 +15,8 @@ import {
 const CONTROL_LOGIN_USERS = {
   f3admins: "f3admins@fantzawya-control.com"
 };
-const PRIMARY_OWNER_EMAIL = "untiban59@gmail.com";
-
 const OWNER_EMAIL = "f3admins@fantzawya-control.com";
 let currentAdminRole = null;
-let adminModuleStarted = false;
 const settingsRef = doc(controlDb, "appUpdates", "latest");
 const $ = id => document.getElementById(id);
 const loginView = $("loginView");
@@ -32,9 +28,7 @@ const saveBtn = $("saveBtn");
 let stopListening = null;
 let isSaving = false;
 
-// Control sign-in is isolated to the single Control account. Primary admin tools
-// use a separate authenticated owner session in the main Fantzawya project.
-
+// Independent Control-project authentication only.
 
 async function isAuthorized(user) {
   currentAdminRole = null;
@@ -59,19 +53,9 @@ async function setAuthenticatedView(user) {
   if (!allowed && user) {
     status(loginStatus, "This account is not authorized for the control center.", "error");
     signOut(controlAuth).catch(console.error);
-    if (auth.currentUser) signOut(auth).catch(console.error);
-    adminModuleStarted = false;
   }
   if (allowed) {
     startSettingsListener();
-    if (auth.currentUser?.email?.toLowerCase() === PRIMARY_OWNER_EMAIL && !adminModuleStarted) {
-      adminModuleStarted = true;
-      initControlAdmin({ auth, db, role: "owner" }).catch(error => {
-        adminModuleStarted = false;
-        console.error("Primary Firebase admin tools failed to initialize:", error);
-        status($("adminStatus"), "Primary Firebase admin access failed: " + (error.message || error), "error");
-      });
-    }
   } else {
     stopListening?.();
     stopListening = null;
@@ -130,16 +114,7 @@ $("loginForm").addEventListener("submit", async event => {
     const email = CONTROL_LOGIN_USERS[username];
     if (!email) throw new Error("Unknown username. Check your Control Center username.");
     const controlPassword = $("password").value;
-    const primaryPassword = $("primaryPassword").value;
-    // Authenticate against the dedicated Control project, then establish the
-    // owner session against the primary project for member/admin operations.
     await signInWithEmailAndPassword(controlAuth, email, controlPassword);
-    try {
-      await signInWithEmailAndPassword(auth, PRIMARY_OWNER_EMAIL, primaryPassword);
-    } catch (primaryError) {
-      await signOut(controlAuth);
-      throw new Error("Control login succeeded, but the primary Fantzawya owner login failed: " + (primaryError.message || primaryError));
-    }
     status(loginStatus, "Signed in.", "ok");
   } catch (error) {
     status(loginStatus, error.message || "Sign in failed.", "error");
@@ -149,8 +124,7 @@ $("loginForm").addEventListener("submit", async event => {
 });
 
 logoutBtn.addEventListener("click", async () => {
-  await Promise.allSettled([signOut(controlAuth), signOut(auth)]);
-  adminModuleStarted = false;
+  await signOut(controlAuth);
 });
 
 $("settingsForm").addEventListener("submit", async event => {
@@ -199,12 +173,6 @@ $("settingsForm").addEventListener("submit", async event => {
 });
 
 onAuthStateChanged(controlAuth, setAuthenticatedView);
-// Firebase restores each project session independently; retry admin initialization
-// when the primary-project owner session finishes restoring after a page reload.
-onAuthStateChanged(auth, () => {
-  if (controlAuth.currentUser) setAuthenticatedView(controlAuth.currentUser);
-});
-
 /* ====== 3D Bottom Nav + Tabs for Fantzawya Control Center ====== */
 (function () {
   const nav = document.getElementById('controlNav');
@@ -224,11 +192,7 @@ onAuthStateChanged(auth, () => {
   const links = [...nav.querySelectorAll('a[href^="#"]')];
   const panes = links.map(a => document.getElementById(a.getAttribute('href').slice(1)));
 
-  // أول 3 تابات = الإعدادات (فورم الحفظ)، الباقي = الإدارة
-  const SETTINGS_COUNT = 3;
   const $ = id => document.getElementById(id);
-  const settingsOnly = [$('settingsSection'), document.querySelector('#settingsForm .actions')];
-  const adminOnly = [$('adminOverview'), document.querySelector('.admin-toolbar'), $('adminSummary')];
 
   links.forEach(a => {
     const label = a.textContent.trim();
@@ -252,7 +216,6 @@ onAuthStateChanged(auth, () => {
 
   function activate(i) {
     if (i < 0 || i >= links.length) i = 0;
-    const isSettings = i < SETTINGS_COUNT;
     current = i;
 
     panes.forEach((p, j) => {
@@ -264,8 +227,6 @@ onAuthStateChanged(auth, () => {
         p.classList.add('tab-in');
       }
     });
-    settingsOnly.forEach(el => el && el.classList.toggle('tab-hidden', !isSettings));
-    adminOnly.forEach(el => el && el.classList.toggle('tab-hidden', isSettings));
     links.forEach((a, j) => {
       a.classList.toggle('active', j === i);
       a.setAttribute('aria-current', j === i ? 'page' : 'false');
