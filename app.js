@@ -2986,9 +2986,16 @@ async function openFriendProfile(person, favorite) {
     if (person.adminRoleName) avatar.style.setProperty("--custom-role-color", person.adminRoleColor || "#8b5cf6");
     else avatar.style.removeProperty("--custom-role-color");
     document.getElementById("friendProfileUsername").textContent = `@${person.username || "member"}`;
-    personProfileHistoryVisible = person.showCompletedHistory !== false;
+    const isPrivateProfile = person.isPrivate === true && person.uid !== auth.currentUser?.uid;
+    personProfileHistoryVisible = !isPrivateProfile && person.showCompletedHistory !== false;
     const friendHistoryPanel = document.getElementById("friendProfileHistoryPanel");
-    if (friendHistoryPanel) friendHistoryPanel.hidden = !personProfileHistoryVisible;
+    if (friendHistoryPanel) friendHistoryPanel.hidden = isPrivateProfile || !personProfileHistoryVisible;
+    const statsBox = document.getElementById("friendProfileStats");
+    const dailyStats = document.querySelector(".friend-profile-daily");
+    const invitePanel = document.querySelector(".friend-profile-invite");
+    if (statsBox) statsBox.hidden = isPrivateProfile;
+    if (dailyStats) dailyStats.hidden = isPrivateProfile;
+    if (invitePanel) invitePanel.hidden = isPrivateProfile;
     const banStatus = document.getElementById("friendProfileBanStatus");
     const banExpiry = person.banExpiresAt?.toMillis?.() || 0;
     const currentlyBanned = person.isBanned === true && (!banExpiry || banExpiry > Date.now());
@@ -3018,7 +3025,12 @@ async function openFriendProfile(person, favorite) {
     document.getElementById("friendProfileToday").textContent = "—";
     document.getElementById("friendProfileWeek").textContent = "—";
     document.getElementById("friendProfileStudyHistory").textContent = "Loading study history...";
-    watchFriendStudyStats(person);
+    if (isPrivateProfile) {
+        statsBox.textContent = "";
+        document.getElementById("friendProfileStudyHistory").textContent = "";
+    } else {
+        watchFriendStudyStats(person);
+    }
     const fav = document.getElementById("friendProfileFavorite"); fav.textContent = favorite ? "★ FAVORITED" : "☆ ADD TO FAVORITES";
     fav.onclick = async () => { await toggleFriendFavorite(person.uid, !favorite); closeFriendProfileModal(); };
     document.getElementById("friendProfileRemove").onclick = async () => { if (await appConfirm(`Remove ${person.username || "this friend"} from your friends?`)) { await removeFriend(person.uid); closeFriendProfileModal(); } };
@@ -5929,13 +5941,15 @@ async function loadWeeklyLeaderboard(currentUid) {
         updateLeaderboardVisibilityButton(leaderboardVisibilityEnabled);
         completedHistoryVisibilityEnabled = profiles.get(currentUid)?.showCompletedHistory !== false;
         updateCompletedHistoryVisibilityButton(completedHistoryVisibilityEnabled);
+        accountPrivateEnabled = profiles.get(currentUid)?.isPrivate === true;
+        updateAccountPrivacyButton(accountPrivateEnabled);
         const recordsByUser = new Map();
         records.forEach(record => {
             if (!recordsByUser.has(record.uid)) recordsByUser.set(record.uid, []);
             recordsByUser.get(record.uid).push(record);
         });
         const ranked = [...recordsByUser.entries()]
-            .filter(([uid]) => profiles.get(uid)?.showMeOnLeaderboard !== false)
+            .filter(([uid]) => profiles.get(uid)?.showMeOnLeaderboard !== false && profiles.get(uid)?.isPrivate !== true)
             .map(([uid, userRecords]) => {
             const profile = profiles.get(uid) || {};
             const stats = calculateStudyStatistics(userRecords, profile.studyTimeZone || "UTC");
@@ -6008,6 +6022,46 @@ async function loadWeeklyLeaderboard(currentUid) {
 
 let leaderboardVisibilityEnabled = true;
 let completedHistoryVisibilityEnabled = true;
+let accountPrivateEnabled = false;
+
+function updateAccountPrivacyButton(isPrivate) {
+    const button = document.getElementById("accountPrivacyBtn");
+    const status = document.getElementById("accountPrivacyStatus");
+    if (button) {
+        button.textContent = isPrivate ? "MAKE PUBLIC" : "MAKE PRIVATE";
+        button.setAttribute("aria-pressed", String(isPrivate));
+        button.disabled = false;
+    }
+    if (status) status.textContent = isPrivate
+        ? "Only your profile photo and cover appear to other members."
+        : "Your profile and study statistics are visible to other members.";
+}
+
+async function toggleAccountPrivacy() {
+    const user = auth.currentUser;
+    const button = document.getElementById("accountPrivacyBtn");
+    if (!user || !button || button.disabled) return;
+    const nextPrivate = !accountPrivateEnabled;
+    button.disabled = true;
+    button.textContent = "SAVING...";
+    try {
+        await runFirestoreOperation("update account privacy", () => updateDoc(doc(db, "publicProfiles", user.uid), {
+            isPrivate: nextPrivate,
+            updatedAt: serverTimestamp()
+        }));
+        accountPrivateEnabled = nextPrivate;
+        updateAccountPrivacyButton(nextPrivate);
+        await loadWeeklyLeaderboard(user.uid);
+        appAlert(nextPrivate ? "Your profile is now private." : "Your profile is public again.");
+    } catch (error) {
+        console.error("Could not update account privacy:", error);
+        updateAccountPrivacyButton(accountPrivateEnabled);
+        appAlert(error.code === "permission-denied"
+            ? "Firestore denied changing account privacy. Publish the updated Firestore Rules."
+            : error.message || "Could not update account privacy.");
+    }
+}
+document.getElementById("accountPrivacyBtn")?.addEventListener("click", toggleAccountPrivacy);
 
 function updateCompletedHistoryVisibilityButton(isVisible) {
     const button = document.getElementById("completedHistoryVisibilityBtn");
