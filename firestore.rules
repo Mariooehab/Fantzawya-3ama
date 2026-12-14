@@ -18,8 +18,7 @@ service cloud.firestore {
           || !exists(/databases/$(database)/documents/userBans/$(request.auth.uid))
           || get(/databases/$(database)/documents/userBans/$(request.auth.uid)).data.active != true
           || (
-            get(/databases/$(database)/documents/userBans/$(request.auth.uid)).data.reviewRequired != true
-            && get(/databases/$(database)/documents/userBans/$(request.auth.uid)).data.permanent != true
+            get(/databases/$(database)/documents/userBans/$(request.auth.uid)).data.permanent != true
             && get(/databases/$(database)/documents/userBans/$(request.auth.uid)).data.expiresAt is timestamp
             && get(/databases/$(database)/documents/userBans/$(request.auth.uid)).data.expiresAt <= request.time
           )
@@ -1665,30 +1664,12 @@ service cloud.firestore {
       allow read: if request.auth != null
         && (request.auth.uid == userId || hasAdminPermission('manage_bans'));
 
-      allow create: if request.auth != null
-        && userId == request.auth.uid
-        && request.resource.data.keys().hasOnly(['uid','active','permanent','expiresAt','reviewRequired','banType','reason','issuedBy','issuedByRole','createdAt','updatedAt'])
-        && request.resource.data.keys().hasAll(['uid','active','permanent','expiresAt','reviewRequired','banType','reason','issuedBy','issuedByRole','createdAt','updatedAt'])
-        && request.resource.data.uid == userId
-        && request.resource.data.active == true
-        && request.resource.data.permanent == false
-        && request.resource.data.expiresAt == null
-        && request.resource.data.reviewRequired == true
-        && request.resource.data.banType == 'afk_review'
-        && request.resource.data.reason is string
-        && request.resource.data.reason.size() > 0
-        && request.resource.data.reason.size() <= 500
-        && request.resource.data.issuedBy == request.auth.uid
-        && request.resource.data.issuedByRole == 'member'
-        && request.resource.data.createdAt == request.time
-        && request.resource.data.updatedAt == request.time;
-
       allow create, update: if hasAdminPermission('manage_bans')
         && userId != request.auth.uid
         && exists(/databases/$(database)/documents/users/$(userId))
         && get(/databases/$(database)/documents/users/$(userId)).data.email.lower() != 'untiban59@gmail.com'
         && request.resource.data.keys().hasOnly([
-          'uid', 'active', 'permanent', 'expiresAt', 'reviewRequired', 'banType', 'reason',
+          'uid', 'active', 'permanent', 'expiresAt', 'reason',
           'issuedBy', 'issuedByRole', 'createdAt', 'updatedAt'
         ])
         && request.resource.data.keys().hasAll([
@@ -1698,8 +1679,6 @@ service cloud.firestore {
         && request.resource.data.uid == userId
         && request.resource.data.active is bool
         && request.resource.data.permanent is bool
-        && (!('reviewRequired' in request.resource.data) || request.resource.data.reviewRequired is bool)
-        && (!('banType' in request.resource.data) || request.resource.data.banType in ['manual', 'afk_review'])
         && request.resource.data.reason is string
         && request.resource.data.reason.size() > 0
         && request.resource.data.reason.size() <= 500
@@ -1714,8 +1693,7 @@ service cloud.firestore {
         && (
           (request.resource.data.active == true
             && (
-              (request.resource.data.get('reviewRequired', false) == true && request.resource.data.permanent == false && request.resource.data.expiresAt == null && request.resource.data.get('banType', '') == 'afk_review')
-              || (request.resource.data.permanent == true && request.resource.data.expiresAt == null)
+              (request.resource.data.permanent == true && request.resource.data.expiresAt == null)
               || (request.resource.data.permanent == false && request.resource.data.expiresAt is timestamp
                 && request.resource.data.expiresAt > request.time)
             ))
