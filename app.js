@@ -247,31 +247,39 @@ document.getElementById("maintenanceModeRetry")?.addEventListener("click", () =>
 const webUpdateNotice = document.createElement("aside");
 webUpdateNotice.id = "webUpdateAnnouncement";
 webUpdateNotice.hidden = true;
-webUpdateNotice.setAttribute("role", "status");
+webUpdateNotice.setAttribute("role", "presentation");
 webUpdateNotice.innerHTML = `
-  <div class="web-update-announcement-card">
-    <div class="web-update-announcement-icon">✨</div>
-    <div class="web-update-announcement-copy">
-      <span class="web-update-announcement-label">WEBSITE UPDATE</span>
+  <div class="web-update-announcement-backdrop">
+    <section class="web-update-announcement-card" role="dialog" aria-modal="true" aria-labelledby="webUpdateAnnouncementHeading">
+      <button id="webUpdateAnnouncementClose" type="button" aria-label="Close update announcement">×</button>
+      <div class="web-update-announcement-icon">✦</div>
+      <span class="web-update-announcement-label">FANTZAWYA 3AMA · WHAT'S NEW</span>
+      <h2 id="webUpdateAnnouncementHeading">NEW UPDATE</h2>
       <strong id="webUpdateAnnouncementTitle">New Website Update</strong>
       <p id="webUpdateAnnouncementMessage"></p>
       <small id="webUpdateAnnouncementVersion"></small>
-    </div>
-    <button id="webUpdateAnnouncementClose" type="button" aria-label="Dismiss update announcement">×</button>
+      <button class="web-update-announcement-done" id="webUpdateAnnouncementDone" type="button">GOT IT</button>
+    </section>
   </div>`;
 const webUpdateStyle = document.createElement("style");
 webUpdateStyle.textContent = `
-  #webUpdateAnnouncement{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:2147482000;width:min(calc(100% - 24px),560px);padding:0;background:transparent;font-family:Outfit,system-ui,sans-serif;color:#f4f7f2;pointer-events:none;animation:fadeIn .25s ease}
+  #webUpdateAnnouncement{position:fixed;inset:0;z-index:2147482000;font-family:Outfit,system-ui,sans-serif;color:#f4f7f2}
   #webUpdateAnnouncement[hidden]{display:none!important}
-  .web-update-announcement-card{position:relative;display:flex;align-items:flex-start;gap:14px;width:100%;padding:18px 54px 18px 18px;border:1px solid rgba(103,232,249,.5);border-radius:18px;background:linear-gradient(145deg,rgba(20,31,42,.98),rgba(17,20,29,.98));box-shadow:0 14px 38px rgba(0,0,0,.35);text-align:left;pointer-events:auto;animation:popIn .3s ease}
-  .web-update-announcement-icon{display:grid;place-items:center;flex:none;width:42px;height:42px;border:1px solid rgba(103,232,249,.45);border-radius:13px;background:rgba(103,232,249,.13);color:#67e8f9;font-size:22px}
-  .web-update-announcement-copy{min-width:0;padding:0}
-  .web-update-announcement-label{display:block;margin-bottom:4px;color:#67e8f9;font-size:9px;font-weight:900;letter-spacing:1.5px}
-  .web-update-announcement-copy strong{display:block;color:#f4f7f2;font-size:16px;font-weight:900;line-height:1.3}
-  .web-update-announcement-copy p{margin:6px 0;color:#c3ced6;font-size:12px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
-  .web-update-announcement-copy small{display:inline-block;margin-top:3px;color:#91dce8;font-size:9px;font-weight:800;letter-spacing:1px}
-  #webUpdateAnnouncementClose{position:absolute;top:10px;right:10px;width:30px;height:30px;border:1px solid rgba(255,255,255,.12);border-radius:9px;background:rgba(255,255,255,.06);color:#aab4aa;font-size:21px;line-height:1;cursor:pointer}
-  @media(max-width:520px){#webUpdateAnnouncement{top:10px}.web-update-announcement-card{gap:10px;padding:15px 48px 15px 13px}.web-update-announcement-icon{width:36px;height:36px;font-size:19px}.web-update-announcement-copy strong{font-size:14px}}
+  .web-update-announcement-backdrop{position:absolute;inset:0;display:grid;place-items:center;padding:22px;background:rgba(3,8,13,.78);backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px);animation:webUpdateFade .25s ease}
+  .web-update-announcement-card{position:relative;display:flex;flex-direction:column;align-items:center;gap:12px;width:min(100%,620px);max-height:min(86vh,760px);overflow-y:auto;padding:42px 38px 32px;border:1px solid rgba(103,232,249,.42);border-radius:28px;background:radial-gradient(ellipse at 50% 0%,rgba(41,104,117,.25),transparent 52%),linear-gradient(145deg,#172631,#101720 72%);box-shadow:0 30px 100px rgba(0,0,0,.62);text-align:center;animation:webUpdatePop .32s cubic-bezier(.2,.8,.2,1)}
+  .web-update-announcement-icon{display:grid;place-items:center;width:68px;height:68px;border:1px solid rgba(103,232,249,.45);border-radius:22px;background:rgba(103,232,249,.12);color:#67e8f9;font-size:36px;box-shadow:0 0 38px rgba(103,232,249,.12)}
+  .web-update-announcement-label{color:#67e8f9;font-size:11px;font-weight:900;letter-spacing:2.6px}
+  #webUpdateAnnouncementHeading{margin:0;color:#f4f7f2;font-size:clamp(27px,5vw,42px);font-weight:1000;letter-spacing:1.5px;line-height:1.1}
+  .web-update-announcement-card strong{display:block;color:#eaf5f4;font-size:clamp(18px,3vw,23px);font-weight:900;line-height:1.35}
+  .web-update-announcement-card p{width:100%;max-width:490px;margin:0;color:#c3ced6;font-size:clamp(14px,2vw,16px);line-height:1.85;white-space:pre-wrap;overflow-wrap:anywhere}
+  .web-update-announcement-card small{color:#91dce8;font-size:11px;font-weight:900;letter-spacing:1.5px}
+  #webUpdateAnnouncementClose{position:absolute;top:14px;right:14px;width:38px;height:38px;border:1px solid rgba(255,255,255,.14);border-radius:12px;background:rgba(255,255,255,.06);color:#dce8e8;font-size:26px;line-height:1;cursor:pointer}
+  #webUpdateAnnouncementClose:hover{background:rgba(255,255,255,.13)}
+  .web-update-announcement-done{min-width:150px;margin-top:8px;padding:13px 26px;border:1px solid rgba(103,232,249,.5);border-radius:13px;background:linear-gradient(135deg,#67e8f9,#36b8c9);color:#07151b;font-size:12px;font-weight:1000;letter-spacing:1.5px;cursor:pointer;box-shadow:0 8px 25px rgba(54,184,201,.2)}
+  .web-update-announcement-done:hover{filter:brightness(1.08);transform:translateY(-1px)}
+  @keyframes webUpdateFade{from{opacity:0}to{opacity:1}}
+  @keyframes webUpdatePop{from{opacity:0;transform:translateY(18px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
+  @media(max-width:520px){.web-update-announcement-backdrop{padding:14px}.web-update-announcement-card{gap:10px;padding:38px 20px 24px;border-radius:22px;max-height:88vh}.web-update-announcement-icon{width:56px;height:56px;border-radius:18px;font-size:30px}.web-update-announcement-label{font-size:9px;letter-spacing:1.8px}}
 `;
 document.head.appendChild(webUpdateStyle);
 document.body.appendChild(webUpdateNotice);
@@ -301,10 +309,18 @@ function renderWebUpdateAnnouncement(data = {}) {
     if (messageText) messageText.textContent = String(data.webMessage || "A new update is available.");
     if (versionText) versionText.textContent = version ? "VERSION " + version : "";
 }
-document.getElementById("webUpdateAnnouncementClose")?.addEventListener("click", () => {
+function dismissWebUpdateAnnouncement() {
     dismissedWebUpdateKey = latestWebUpdateKey;
     try { localStorage.setItem("fantzawyaDismissedWebUpdate", dismissedWebUpdateKey); } catch {}
     webUpdateNotice.hidden = true;
+}
+document.getElementById("webUpdateAnnouncementClose")?.addEventListener("click", dismissWebUpdateAnnouncement);
+document.getElementById("webUpdateAnnouncementDone")?.addEventListener("click", dismissWebUpdateAnnouncement);
+webUpdateNotice.addEventListener("click", event => {
+    if (event.target.classList.contains("web-update-announcement-backdrop")) dismissWebUpdateAnnouncement();
+});
+document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !webUpdateNotice.hidden) dismissWebUpdateAnnouncement();
 });
 function startWebUpdateListener() {
     webUpdateUnsubscribe?.();
