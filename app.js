@@ -2699,6 +2699,7 @@ async function searchFriend() {
         const add = document.createElement("button"); add.type = "button"; add.className = "community-action-btn"; add.textContent = "ADD FRIEND";
         add.addEventListener("click", () => sendFriendRequest(person, add));
         card.append(avatar, name, add); result.append(card);
+        syncFriendButtonsWithPending(person, [add]);
     } catch (error) {
         console.error("Friend search error:", error);
         result.textContent = error.code === "permission-denied" ? "Firestore denied the search. Publish the updated Rules." : error.message;
@@ -2707,8 +2708,72 @@ async function searchFriend() {
     }
 }
 
+/* Turns an "ADD FRIEND" button into a "CANCEL REQUEST" button for a pending request the current user sent. */
+function setFriendButtonCancelState(button, requestId) {
+    if (!button?.dataset) return;
+    if (!button.dataset.originalLabel) button.dataset.originalLabel = button.textContent;
+    button.dataset.pendingRequestId = requestId;
+    button.textContent = "CANCEL REQUEST";
+    button.disabled = false;
+}
+
+/* Puts a friend action button back to its normal "add" state (used when the shared profile modal is reused for another person). */
+function resetFriendActionButton(button, fallbackLabel) {
+    if (!button) return;
+    if (button.dataset) {
+        delete button.dataset.pendingRequestId;
+        delete button.dataset.originalLabel;
+    }
+    button.textContent = fallbackLabel;
+    button.disabled = false;
+}
+
+async function cancelFriendRequest(requestId, button) {
+    if (button) button.disabled = true;
+    try {
+        await runFirestoreOperation("cancel friendRequests/{requestId}", () =>
+            updateDoc(doc(db, "friendRequests", requestId), { status: "cancelled", respondedAt: serverTimestamp() }));
+        // Only the "add friend" buttons switch back; list buttons disappear when the list reloads.
+        if (button?.dataset?.pendingRequestId) {
+            resetFriendActionButton(button, button.dataset.originalLabel || "ADD FRIEND");
+        }
+        if (auth.currentUser) await loadFriends(auth.currentUser.uid);
+        return true;
+    } catch (error) {
+        console.error("Cancel friend request failed:", { code: error.code || "unknown", message: error.message || String(error), error });
+        if (button) button.disabled = false;
+        appAlert(error.code === "permission-denied" ? "Firestore denied cancelling this request. Publish the updated Rules." : error.message);
+        return false;
+    }
+}
+
+let friendButtonSyncToken = 0;
+
+/* If the current user already has a pending request to this person, show "CANCEL REQUEST" right away. */
+async function syncFriendButtonsWithPending(person, buttons) {
+    const user = auth.currentUser;
+    if (!user || !person?.uid) return;
+    const token = ++friendButtonSyncToken;
+    try {
+        const snapshot = await getDocs(query(collection(db, "friendRequests"),
+            where("senderUid", "==", user.uid),
+            where("recipientUid", "==", person.uid),
+            where("status", "==", "pending")));
+        const pending = snapshot.docs[0];
+        // Ignore the answer if another profile was opened (or the user signed out) while this was loading.
+        if (!pending || token !== friendButtonSyncToken || auth.currentUser?.uid !== user.uid) return;
+        buttons.forEach(button => { if (button && !button.hidden) setFriendButtonCancelState(button, pending.id); });
+    } catch (error) {
+        console.warn("Could not check for a pending friend request:", error);
+    }
+}
+
 async function sendFriendRequest(person, button) {
     const user = auth.currentUser;
+    // The same button turns into "CANCEL REQUEST" after a request is sent; clicking it again cancels the pending request.
+    if (button?.dataset?.pendingRequestId) {
+        return cancelFriendRequest(button.dataset.pendingRequestId, button);
+    }
     button.disabled = true;
     try {
         const existingA = await runFirestoreOperation("query friendRequests sent by the current user", () =>
@@ -2720,11 +2785,20 @@ async function sendFriendRequest(person, button) {
             button.textContent = "ALREADY FRIENDS";
             return false;
         }
+        const mySentPending = existingA.docs.find(item => item.data().status === "pending");
+        if (mySentPending) {
+            if (button.dataset) {
+                setFriendButtonCancelState(button, mySentPending.id);
+            } else {
+                button.textContent = "REQUEST EXISTS";
+            }
+            return false;
+        }
         if (existingStatuses.includes("pending")) {
             button.textContent = "REQUEST EXISTS";
             return false;
         }
-        await runFirestoreOperation("create friendRequests/{requestId}", () => addDoc(collection(db, "friendRequests"), {
+        const createdRequest = await runFirestoreOperation("create friendRequests/{requestId}", () => addDoc(collection(db, "friendRequests"), {
             senderUid: user.uid,
             senderUsername: currentProfile.username,
             senderAvatarUrl: currentProfile.avatarUrl || "",
@@ -2735,6 +2809,8 @@ async function sendFriendRequest(person, button) {
             createdAt: serverTimestamp()
         }));
         button.textContent = "REQUEST SENT";
+        // Real buttons become "CANCEL REQUEST" so the sender can take the pending request back.
+        if (button.dataset) setFriendButtonCancelState(button, createdRequest.id);
         await loadFriends(user.uid);
         return true;
     } catch (error) {
@@ -2816,7 +2892,13 @@ async function loadFriends(uid) {
                 const reject = document.createElement("button"); reject.className = "mini-action"; reject.textContent = "DECLINE";
                 reject.addEventListener("click", () => respondToFriendRequest(requestDoc.id, "rejected"));
                 actions.append(accept, reject);
-            } else { const pending = document.createElement("small"); pending.textContent = "PENDING"; actions.append(pending); }
+            } else {
+                const pending = document.createElement("small"); pending.textContent = "PENDING";
+                const cancel = document.createElement("button"); cancel.type = "button"; cancel.className = "mini-action"; cancel.textContent = "CANCEL";
+                cancel.title = "Cancel this friend request";
+                cancel.addEventListener("click", () => cancelFriendRequest(requestDoc.id, cancel));
+                actions.append(pending, cancel);
+            }
             row.append(title, actions); requestsList.append(row);
         });
         friendsList.replaceChildren();
@@ -3053,6 +3135,8 @@ async function openFriendProfile(person, favorite) {
     addFriendButton.hidden = !isLeaderboardVisitor;
     favoriteButton.hidden = favorite === null || person.uid === auth.currentUser?.uid;
     removeFriendButton.hidden = favorite === null || person.uid === auth.currentUser?.uid;
+    // The profile modal is reused for every person, so clear any "CANCEL REQUEST" state left from the previous one.
+    resetFriendActionButton(addFriendButton, "ADD FRIEND");
     addFriendButton.onclick = () => sendFriendRequest(person, addFriendButton);
     const menuAdd = document.getElementById("friendProfileMenuAdd");
     const menuFavorite = document.getElementById("friendProfileMenuFavorite");
@@ -3061,9 +3145,10 @@ async function openFriendProfile(person, favorite) {
     if (menu) menu.hidden = person.uid === auth.currentUser?.uid;
     if (menuAdd) {
         menuAdd.hidden = !isLeaderboardVisitor;
-        menuAdd.textContent = "Add friend";
+        resetFriendActionButton(menuAdd, "Add friend");
         menuAdd.onclick = () => sendFriendRequest(person, menuAdd);
     }
+    if (isLeaderboardVisitor) syncFriendButtonsWithPending(person, [addFriendButton, menuAdd]);
     if (menuFavorite) {
         menuFavorite.hidden = person.uid === auth.currentUser?.uid;
         menuFavorite.textContent = favorite ? "★ Unstar friend" : "☆ Star friend";
