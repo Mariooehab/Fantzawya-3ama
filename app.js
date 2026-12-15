@@ -1022,7 +1022,7 @@ async function loadDashboard(user, fallbackUsername = "") {
     document.getElementById("topbarAvatar").textContent = initial;
     document.getElementById("profileAvatar").textContent = initial;
     document.getElementById("editUsername").value = username;
-    document.getElementById("editAvatarUrl").value = profile.avatarUrl || "";
+    setAvatarPickerValue(profile.avatarUrl || "");
     document.getElementById("editCoverUrl").value = profile.coverUrl || "";
     applyCover(profile.coverUrl || "");
     document.getElementById("newEmail").value = user.email || email;
@@ -1190,6 +1190,93 @@ function validUsername(value) {
     return Array.from(value).length >= 3 && Array.from(value).length <= 20;
 }
 
+/* PROFILE PHOTO PICKER: choose a photo from the phone/computer, crop to a square, shrink it and keep it as a small data URL. */
+const AVATAR_PICK_SIZE = 128;
+const AVATAR_MAX_CHARS = 12000; // must stay below the avatarUrl size limit in firestore.rules
+const AVATAR_MAX_SOURCE_BYTES = 25 * 1024 * 1024;
+
+function setAvatarPickerValue(url) {
+    const input = document.getElementById("editAvatarUrl");
+    if (input) input.value = url || "";
+    const preview = document.getElementById("editAvatarPreview");
+    if (!preview) return;
+    const initial = (document.getElementById("editUsername")?.value || currentProfile?.username || "U").trim().charAt(0).toUpperCase() || "U";
+    preview.textContent = url ? "" : initial;
+    preview.classList.remove("has-photo");
+    setProfileImage(preview, url, { alt: "", loading: "eager", priority: "low" });
+}
+
+function loadImageFromFile(file) {
+    return new Promise((resolve, reject) => {
+        const objectUrl = URL.createObjectURL(file);
+        const image = new Image();
+        image.onload = () => { URL.revokeObjectURL(objectUrl); resolve(image); };
+        image.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            reject(new Error("Could not read this image. Try a JPG or PNG photo."));
+        };
+        image.src = objectUrl;
+    });
+}
+
+async function resizeAvatarFile(file) {
+    const image = await loadImageFromFile(file);
+    const side = Math.min(image.naturalWidth, image.naturalHeight);
+    if (!side) throw new Error("Could not read this image. Try a JPG or PNG photo.");
+    const canvas = document.createElement("canvas");
+    canvas.width = AVATAR_PICK_SIZE;
+    canvas.height = AVATAR_PICK_SIZE;
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#ffffff"; // JPEG has no transparency
+    context.fillRect(0, 0, AVATAR_PICK_SIZE, AVATAR_PICK_SIZE);
+    context.drawImage(
+        image,
+        (image.naturalWidth - side) / 2, (image.naturalHeight - side) / 2, side, side,
+        0, 0, AVATAR_PICK_SIZE, AVATAR_PICK_SIZE
+    );
+    for (let quality = 0.85; quality >= 0.35; quality -= 0.1) {
+        const dataUrl = canvas.toDataURL("image/jpeg", quality);
+        if (dataUrl.length <= AVATAR_MAX_CHARS) return dataUrl;
+    }
+    throw new Error("This photo could not be shrunk enough. Try a different photo.");
+}
+
+const chooseAvatarBtn = document.getElementById("chooseAvatarBtn");
+const removeAvatarBtn = document.getElementById("removeAvatarBtn");
+const avatarFileInput = document.getElementById("editAvatarFile");
+if (chooseAvatarBtn && avatarFileInput) {
+    chooseAvatarBtn.addEventListener("click", () => avatarFileInput.click());
+    avatarFileInput.addEventListener("change", async () => {
+        const file = avatarFileInput.files?.[0];
+        avatarFileInput.value = "";
+        if (!file) return;
+        if (file.type && !file.type.startsWith("image/")) {
+            setInlineStatus("profileStatus", "Please choose an image file.", true);
+            return;
+        }
+        if (file.size > AVATAR_MAX_SOURCE_BYTES) {
+            setInlineStatus("profileStatus", "That photo is too large. Choose one under 25 MB.", true);
+            return;
+        }
+        chooseAvatarBtn.disabled = true;
+        chooseAvatarBtn.textContent = "PROCESSING...";
+        try {
+            setAvatarPickerValue(await resizeAvatarFile(file));
+            setInlineStatus("profileStatus", "Photo ready. Press SAVE PROFILE to apply it.");
+        } catch (error) {
+            console.error("Profile photo error:", error);
+            setInlineStatus("profileStatus", error.message || "Could not use this photo.", true);
+        } finally {
+            chooseAvatarBtn.disabled = false;
+            chooseAvatarBtn.textContent = "CHOOSE PHOTO";
+        }
+    });
+}
+if (removeAvatarBtn) removeAvatarBtn.addEventListener("click", () => {
+    setAvatarPickerValue("");
+    setInlineStatus("profileStatus", "Photo removed. Press SAVE PROFILE to apply it.");
+});
+
 const saveProfileBtn = document.getElementById("saveProfileBtn");
 if (saveProfileBtn) saveProfileBtn.addEventListener("click", async () => {
     const user = auth.currentUser;
@@ -1198,8 +1285,13 @@ if (saveProfileBtn) saveProfileBtn.addEventListener("click", async () => {
     const username = normalizeUsername(document.getElementById("editUsername").value);
     const avatarUrl = document.getElementById("editAvatarUrl").value.trim();
     const coverUrl = document.getElementById("editCoverUrl").value.trim();
-    if (avatarUrl && !/^https?:\/\//i.test(avatarUrl)) {
-        setInlineStatus("profileStatus", "Photo URL must start with https:// or http://", true);
+    const avatarIsUpload = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(avatarUrl);
+    if (avatarUrl && !avatarIsUpload && !/^https?:\/\//i.test(avatarUrl)) {
+        setInlineStatus("profileStatus", "The profile photo is not valid. Choose it again.", true);
+        return;
+    }
+    if (avatarUrl.length > AVATAR_MAX_CHARS && avatarIsUpload) {
+        setInlineStatus("profileStatus", "The profile photo is too large. Choose a different one.", true);
         return;
     }
     if (coverUrl && !/^https?:\/\//i.test(coverUrl)) {
@@ -1243,7 +1335,7 @@ if (saveProfileBtn) saveProfileBtn.addEventListener("click", async () => {
         document.getElementById("sidebarUsername").textContent = username;
         document.getElementById("topbarUsername").textContent = username;
         document.getElementById("profileUsername").textContent = username;
-        document.getElementById("editAvatarUrl").value = avatarUrl;
+        setAvatarPickerValue(avatarUrl);
         document.getElementById("editCoverUrl").value = coverUrl;
         applyAvatar(avatarUrl, username.charAt(0).toUpperCase());
         applyCover(coverUrl);

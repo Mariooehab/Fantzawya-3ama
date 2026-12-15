@@ -186,7 +186,7 @@ service cloud.firestore {
           .affectedKeys().hasAny(['avatarUrl'])
           || (
             request.resource.data.avatarUrl is string
-            && request.resource.data.avatarUrl.size() <= 2000
+            && request.resource.data.avatarUrl.size() <= 15000
           ))
         && (!request.resource.data.diff(resource.data)
           .affectedKeys().hasAny(['coverUrl'])
@@ -334,7 +334,7 @@ service cloud.firestore {
         && request.resource.data.username.size() <= 20
         && request.resource.data.usernameLower is string
         && request.resource.data.avatarUrl is string
-        && request.resource.data.avatarUrl.size() <= 2000
+        && request.resource.data.avatarUrl.size() <= 15000
         && (!('studyTimeZone' in request.resource.data)
           || (
             request.resource.data.studyTimeZone is string

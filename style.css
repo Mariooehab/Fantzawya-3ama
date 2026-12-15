@@ -7863,3 +7863,18 @@ body.whatsapp-channel-open {
         pointer-events: auto;
     }
 }
+
+/* Profile photo picker (upload from phone) */
+.avatar-picker {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 8px;
+}
+
+.avatar-picker .friend-avatar {
+    width: 56px;
+    height: 56px;
+    min-width: 56px;
+}

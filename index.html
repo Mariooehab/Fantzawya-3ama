@@ -1607,11 +1607,18 @@
                                 <input id="editUsername" maxlength="20" minlength="3" type="text"
                                     placeholder="Your username">
 
-                                <label for="editAvatarUrl">Profile photo URL</label>
-                                <input id="editAvatarUrl" type="url" placeholder="https://example.com/photo.jpg">
+                                <label for="chooseAvatarBtn">Profile photo</label>
+                                <input id="editAvatarUrl" type="hidden">
+                                <input id="editAvatarFile" type="file" accept="image/*" hidden>
+                                <div class="avatar-picker">
+                                    <div class="friend-avatar" id="editAvatarPreview" aria-hidden="true">U</div>
+                                    <button class="community-action-btn" id="chooseAvatarBtn" type="button">CHOOSE PHOTO</button>
+                                    <button class="mini-action" id="removeAvatarBtn" type="button">REMOVE</button>
+                                </div>
 
                                 <p class="profile-edit-hint">
-                                    Paste a direct image link (JPG, PNG, WEBP). The image host must allow public viewing.
+                                    Pick a photo from your phone or computer. It is cropped to a square and resized automatically.
+                                    Press SAVE PROFILE after choosing it.
                                 </p>
 
                                 <label for="editCoverUrl">Profile cover photo URL</label>
@@ -2017,7 +2024,7 @@
     <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2c37cbacb5be4153b111312a178376fe"}'></script>
     <!-- End Cloudflare Web Analytics -->
 
-    <script src="app.js?v=20261214-no-afk-check" type="module"></script>
+    <script src="app.js?v=20261215-avatar-upload" type="module"></script>
 
 
 <script>
