@@ -86,17 +86,18 @@ async function grantManualPremium(request, env, owner) {
   const startsAt = previous ? new Date(previous.expires_at) : now;
   const expiresAt = new Date(startsAt.getTime() + days * 86400000);
   const id = "manual_" + crypto.randomUUID();
+  const plan = days === 365 ? "yearly" : "monthly";
   await env.DB.prepare(`INSERT INTO subscriptions
     (id, user_id, plan, status, amount, currency, starts_at, expires_at)
-    VALUES (?, ?, 'manual', 'active', 0, 'EGP', ?, ?)`)
-    .bind(id, uid, startsAt.toISOString(), expiresAt.toISOString()).run();
+    VALUES (?, ?, ?, 'active', 0, 'EGP', ?, ?)`)
+    .bind(id, uid, plan, startsAt.toISOString(), expiresAt.toISOString()).run();
   return json({ success: true, userId: uid, startsAt: startsAt.toISOString(), expiresAt: expiresAt.toISOString() });
 }
 async function revokeManualPremium(request, env) {
   const body = await readJson(request);
   const uid = String(body.userId || "").trim();
   if (!validUid(uid)) return json({ error: "Enter a valid user UID." }, 400);
-  const result = await env.DB.prepare("UPDATE subscriptions SET status='cancelled' WHERE user_id=? AND status='active' AND plan='manual'")
+  const result = await env.DB.prepare("UPDATE subscriptions SET status='cancelled' WHERE user_id=? AND status='active' AND id LIKE 'manual_%'")
     .bind(uid).run();
   return json({ success: true, revoked: (result.meta?.changes || 0) > 0 });
 }
