@@ -1493,19 +1493,19 @@
                                 <span class="profile-badge">COMMUNITY MEMBER</span>
                                 <div id="profileIntegrityCard" class="account-integrity-mount"></div>
 
-                                <section class="panel premium-subscription-card" id="premiumSubscriptionCard" style="margin:18px 0;padding:18px;border:1px solid rgba(183,153,255,.28);background:linear-gradient(135deg,rgba(100,70,160,.18),rgba(25,25,45,.5));border-radius:18px">
-                                    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-                                        <div><span style="font-size:10px;letter-spacing:1.5px;color:#b9a1ff;font-weight:900">FANTZAWYA PREMIUM</span><h3 style="margin:5px 0">Study without distractions</h3><p id="premiumStatusText" style="margin:0;color:var(--muted);font-size:13px">Remove ads and get your Premium profile badge.</p></div>
+                                <section class="panel premium-subscription-card premium-card" id="premiumSubscriptionCard">
+                                    <div class="premium-card-head">
+                                        <div class="premium-card-copy"><span class="premium-eyebrow">✦ FANTZAWYA PREMIUM</span><h3>Study without distractions</h3><p id="premiumStatusText">Remove ads and get your Premium profile badge.</p></div>
                                         <span id="premiumStatusBadge" class="profile-badge" style="background:rgba(168,130,255,.16);color:#d7c4ff;border:1px solid rgba(183,153,255,.35)">NOT ACTIVE</span>
                                     </div>
-                                    <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-top:16px">
-                                        <label style="flex:1;min-width:190px;font-size:12px;color:var(--muted)">Phone number for Paymob
-                                            <input id="premiumPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+2010XXXXXXXX" style="display:block;width:100%;margin-top:6px">
+                                    <div class="premium-card-controls">
+                                        <label class="premium-phone-label">Phone number for Paymob
+                                            <input id="premiumPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+2010XXXXXXXX">
                                         </label>
                                         <button id="premiumSubscribeBtn" type="button" class="btn primary">Subscribe · 19 EGP / month</button>
                                     </div>
-                                    <p id="premiumPaymentMessage" role="status" aria-live="polite" style="margin:10px 0 0;font-size:12px;color:var(--muted)"></p>
-                                    <button id="premiumRefreshBtn" type="button" class="btn secondary" style="margin-top:8px">Refresh subscription status</button>
+                                    <p id="premiumPaymentMessage" class="premium-payment-message" role="status" aria-live="polite"></p>
+                                    <button id="premiumRefreshBtn" type="button" class="btn secondary premium-refresh-btn">Refresh subscription status</button>
                                 </section>
                                 <div class="profile-info">
                                     <div><span>Total XP</span><strong id="profileXP">0 XP</strong></div>
