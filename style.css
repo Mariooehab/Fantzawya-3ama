@@ -8411,3 +8411,153 @@ body.whatsapp-channel-open {
     .help-attach-btn,
     .help-send-btn { flex: 1; align-self: auto; }
 }
+
+
+/* FANTZAWYA PREMIUM PAYMENT CARD */
+.premium-card {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    display: block;
+    margin: 22px 0;
+    padding: clamp(18px, 3vw, 26px);
+    border: 1px solid rgba(183, 153, 255, .28);
+    border-radius: 22px;
+    background: radial-gradient(ellipse at 100% 0%, rgba(157, 116, 255, .2), transparent 48%), linear-gradient(135deg, rgba(66, 48, 105, .34), rgba(20, 20, 38, .92));
+    box-shadow: 0 18px 45px rgba(0, 0, 0, .2), inset 0 1px 0 rgba(255, 255, 255, .055);
+}
+.premium-card::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    top: -76px;
+    right: -64px;
+    width: 190px;
+    height: 190px;
+    border-radius: 50%;
+    background: rgba(173, 135, 255, .12);
+    filter: blur(34px);
+    pointer-events: none;
+}
+.premium-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 18px;
+    flex-wrap: wrap;
+}
+.premium-card-copy { flex: 1 1 240px; min-width: 0; }
+.premium-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: #c8b2ff;
+    font-size: 10px;
+    font-weight: 900;
+    letter-spacing: 1.8px;
+}
+.premium-card-copy h3 {
+    margin: 9px 0 6px;
+    color: var(--ink);
+    font-size: clamp(19px, 3vw, 24px);
+    font-weight: 850;
+    line-height: 1.2;
+}
+.premium-card-copy p {
+    max-width: 470px;
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.65;
+}
+#premiumStatusBadge {
+    flex: none;
+    align-self: flex-start;
+    padding: 8px 12px;
+    border-radius: 999px;
+    font-size: 9px;
+    font-weight: 900;
+    letter-spacing: 1px;
+    white-space: nowrap;
+}
+.premium-card-controls {
+    display: grid;
+    grid-template-columns: minmax(180px, 1fr) auto;
+    align-items: end;
+    gap: 12px;
+    margin-top: 22px;
+}
+.premium-phone-label {
+    display: block;
+    min-width: 0;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 750;
+    letter-spacing: .2px;
+}
+#premiumPhone {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 48px;
+    margin-top: 8px;
+    padding: 0 14px;
+    border: 1px solid var(--line-2);
+    border-radius: 13px;
+    outline: none;
+    background: rgba(8, 8, 20, .55);
+    color: var(--ink);
+    font: inherit;
+    font-size: 14px;
+    transition: border-color .2s ease, box-shadow .2s ease, background .2s ease;
+}
+#premiumPhone::placeholder { color: var(--muted); opacity: .7; }
+#premiumPhone:focus {
+    border-color: #b99bff;
+    background: rgba(8, 8, 20, .78);
+    box-shadow: 0 0 0 3px rgba(185, 155, 255, .13);
+}
+#premiumSubscribeBtn {
+    min-height: 48px;
+    padding: 0 21px;
+    border: 1px solid rgba(213, 194, 255, .28);
+    border-radius: 13px;
+    background: linear-gradient(135deg, #a987f5, #7654c7);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 900;
+    letter-spacing: .25px;
+    white-space: nowrap;
+    box-shadow: 0 8px 22px rgba(117, 80, 195, .25);
+    transition: transform .2s ease, filter .2s ease, box-shadow .2s ease;
+}
+#premiumSubscribeBtn:hover:not(:disabled) {
+    transform: translateY(-2px);
+    filter: brightness(1.08);
+    box-shadow: 0 12px 26px rgba(117, 80, 195, .34);
+}
+#premiumSubscribeBtn:disabled { cursor: wait; opacity: .65; }
+.premium-payment-message {
+    min-height: 18px;
+    margin: 12px 0 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+.premium-refresh-btn {
+    min-height: 36px;
+    margin-top: 5px;
+    padding: 0 12px;
+    border-radius: 10px;
+    font-size: 11px;
+}
+@media (max-width: 600px) {
+    .premium-card { margin: 16px 0; padding: 17px; border-radius: 18px; }
+    .premium-card-head { gap: 12px; }
+    .premium-card-copy { flex-basis: 100%; }
+    #premiumStatusBadge { align-self: flex-start; }
+    .premium-card-controls { grid-template-columns: minmax(0, 1fr); gap: 11px; margin-top: 17px; }
+    #premiumSubscribeBtn { width: 100%; white-space: normal; }
+    .premium-refresh-btn { width: 100%; }
+}
