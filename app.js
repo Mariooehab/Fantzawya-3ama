@@ -8783,6 +8783,73 @@ onAuthStateChanged(auth, user => {
     }
 });
 
+
+/* FANTZAWYA PREMIUM — Paymob hosted checkout */
+const PREMIUM_API_BASE = "https://fantzawya-payments.01283618091mahmoud.workers.dev";
+
+async function refreshPremiumStatus(user = auth.currentUser) {
+    const textNode = document.getElementById("premiumStatusText");
+    const badge = document.getElementById("premiumStatusBadge");
+    const messageNode = document.getElementById("premiumPaymentMessage");
+    if (!user || !textNode || !badge) return;
+    try {
+        const token = await user.getIdToken();
+        const response = await fetch(PREMIUM_API_BASE + "/api/me/status", {
+            headers: { Authorization: "Bearer " + token }
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "Could not load subscription status.");
+        if (data.premiumActive) {
+            badge.textContent = "PREMIUM ACTIVE";
+            textNode.textContent = "Your Premium subscription is active until " + new Date(data.subscription.expiresAt).toLocaleString() + ".";
+        } else if (data.exemptFromAds) {
+            badge.textContent = "AD-FREE";
+            textNode.textContent = "Your account has a free ad exemption from the owner. This is not a paid Premium subscription.";
+        } else {
+            badge.textContent = "NOT ACTIVE";
+            textNode.textContent = "Remove ads and get your Premium profile badge.";
+        }
+    } catch (error) {
+        if (messageNode) messageNode.textContent = error.message;
+    }
+}
+
+async function startPremiumCheckout() {
+    const button = document.getElementById("premiumSubscribeBtn");
+    const phoneInput = document.getElementById("premiumPhone");
+    const messageNode = document.getElementById("premiumPaymentMessage");
+    const user = auth.currentUser;
+    if (!button || !phoneInput || !messageNode || !user) return;
+    const phone = phoneInput.value.trim();
+    if (!/^\+?[0-9\s()-]{8,20}$/.test(phone)) {
+        messageNode.textContent = "Enter a valid phone number, including country code.";
+        phoneInput.focus();
+        return;
+    }
+    button.disabled = true;
+    messageNode.textContent = "Preparing secure Paymob checkout…";
+    try {
+        const token = await user.getIdToken();
+        const response = await fetch(PREMIUM_API_BASE + "/api/create-payment", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+            body: JSON.stringify({ plan: "monthly", phone })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "Could not start payment.");
+        if (!data.checkoutUrl || !data.checkoutUrl.startsWith("https://accept.paymob.com/")) {
+            throw new Error("Paymob returned an invalid checkout URL.");
+        }
+        window.location.assign(data.checkoutUrl);
+    } catch (error) {
+        messageNode.textContent = error.message || "Payment could not be started.";
+        button.disabled = false;
+    }
+}
+
+document.getElementById("premiumSubscribeBtn")?.addEventListener("click", startPremiumCheckout);
+document.getElementById("premiumRefreshBtn")?.addEventListener("click", () => refreshPremiumStatus());
+
 /* END FANTZAWYA ADMIN PANEL */
 
 
@@ -8801,6 +8868,7 @@ onAuthStateChanged(auth, async user => {
     if (user) {
         if (dashboardLoadedUid === user.uid) return;
         await loadDashboard(user);
+        refreshPremiumStatus(user);
     } else {
         accountBanUnsubscribe?.();
         accountBanUnsubscribe = null;
