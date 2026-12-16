@@ -173,6 +173,7 @@ async function processPaymobWebhook(request, env) {
   const order = await env.DB.prepare(`SELECT id, user_id, plan, amount, currency, status
     FROM payment_orders WHERE provider_order_id = ? LIMIT 1`).bind(providerOrderId).first();
   if (!order) return json({ error: "Order not found." }, 404);
+  if (order.status !== "pending") return json({ received: true, alreadyProcessed: true });
 
   const amount = Number(obj.amount_cents);
   const integrationMatches = Number(obj.integration_id) === Number(env.PAYMOB_INTEGRATION_ID);

@@ -8799,14 +8799,18 @@ async function refreshPremiumStatus(user = auth.currentUser) {
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || "Could not load subscription status.");
+        const profileBadge = document.querySelector("#page-profile .profile-hero-content > .profile-badge");
         if (data.premiumActive) {
             badge.textContent = "PREMIUM ACTIVE";
+            if (profileBadge) profileBadge.textContent = "✦ PREMIUM MEMBER";
             textNode.textContent = "Your Premium subscription is active until " + new Date(data.subscription.expiresAt).toLocaleString() + ".";
         } else if (data.exemptFromAds) {
             badge.textContent = "AD-FREE";
+            if (profileBadge) profileBadge.textContent = "COMMUNITY MEMBER";
             textNode.textContent = "Your account has a free ad exemption from the owner. This is not a paid Premium subscription.";
         } else {
             badge.textContent = "NOT ACTIVE";
+            if (profileBadge) profileBadge.textContent = "COMMUNITY MEMBER";
             textNode.textContent = "Remove ads and get your Premium profile badge.";
         }
     } catch (error) {
