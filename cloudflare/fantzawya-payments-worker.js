@@ -99,7 +99,7 @@ async function createPayment(request, env, user) {
   const payload = {
     amount: MONTHLY_AMOUNT,
     currency: "EGP",
-    payment_methods: [Number(env.PAYMOB_INTEGRATION_ID)],
+    payment_methods: [...new Set([env.PAYMOB_INTEGRATION_ID, env.PAYMOB_WALLET_INTEGRATION_ID].filter(Boolean).map(Number).filter(Number.isSafeInteger))],
     items: [{ name: "Fantzawya Premium - Monthly", amount: MONTHLY_AMOUNT, description: "One month ad-free Premium subscription", quantity: 1 }],
     billing_data: {
       apartment: "NA", first_name: firstName, last_name: lastName, street: "NA",
@@ -176,7 +176,9 @@ async function processPaymobWebhook(request, env) {
   if (order.status !== "pending") return json({ received: true, alreadyProcessed: true });
 
   const amount = Number(obj.amount_cents);
-  const integrationMatches = Number(obj.integration_id) === Number(env.PAYMOB_INTEGRATION_ID);
+  const allowedIntegrationIds = [env.PAYMOB_INTEGRATION_ID, env.PAYMOB_WALLET_INTEGRATION_ID]
+    .filter(Boolean).map(Number).filter(Number.isSafeInteger);
+  const integrationMatches = allowedIntegrationIds.includes(Number(obj.integration_id));
   const isPaid = obj.success === true && obj.pending === false && obj.is_refunded !== true &&
     obj.is_voided !== true && obj.currency === "EGP" && amount === Number(order.amount) &&
     order.currency === "EGP" && integrationMatches;
