@@ -221,7 +221,7 @@ service cloud.firestore {
         && (!('coverUrl' in request.resource.data)
           || (
             request.resource.data.coverUrl is string
-            && request.resource.data.coverUrl.size() <= 2000
+            && request.resource.data.coverUrl.size() <= 40000
           ))
         && (!('studyTimeZone' in request.resource.data)
           || (
@@ -264,7 +264,7 @@ service cloud.firestore {
           .affectedKeys().hasAny(['coverUrl'])
           || (
             request.resource.data.coverUrl is string
-            && request.resource.data.coverUrl.size() <= 2000
+            && request.resource.data.coverUrl.size() <= 40000
           ))
         && (!request.resource.data.diff(resource.data)
           .affectedKeys().hasAny(['email'])
@@ -445,7 +445,7 @@ service cloud.firestore {
         && (!('isOwner' in request.resource.data)
           || request.resource.data.isOwner is bool)
         && request.resource.data.coverUrl is string
-        && request.resource.data.coverUrl.size() <= 2000
+        && request.resource.data.coverUrl.size() <= 40000
         && (!('showMeOnLeaderboard' in request.resource.data)
           || request.resource.data.showMeOnLeaderboard is bool)
         && (!('showCompletedHistory' in request.resource.data)
@@ -480,7 +480,7 @@ service cloud.firestore {
         && (!('isOwner' in request.resource.data)
           || request.resource.data.isOwner is bool)
         && request.resource.data.coverUrl is string
-        && request.resource.data.coverUrl.size() <= 2000
+        && request.resource.data.coverUrl.size() <= 40000
         && (!('showMeOnLeaderboard' in request.resource.data)
           || request.resource.data.showMeOnLeaderboard is bool)
         && (!('showCompletedHistory' in request.resource.data)
@@ -1806,6 +1806,139 @@ service cloud.firestore {
         && request.resource.data.read == true
         && request.resource.data.readAt == request.time;
       allow delete: if request.auth != null && resource.data.recipientUid == request.auth.uid;
+    }
+
+
+    // SUPPORT CHAT (Help page)
+    // One conversation per member: the document id is the member's uid.
+    // Members can only read/write their own conversation; owner and admins can read and answer all of them.
+    // Photos are stored as small JPEG data URLs (resized in the browser), so no Firebase Storage is needed.
+    match /supportChats/{chatId} {
+      allow get: if owner(chatId) || isFantzawyaAdmin();
+      allow list: if isFantzawyaAdmin();
+
+      allow create: if owner(chatId)
+        && request.resource.data.keys().hasOnly([
+          'uid', 'username', 'status', 'createdAt', 'lastMessageAt', 'lastMessagePreview',
+          'lastSenderName', 'lastSenderRole', 'unreadForStaff', 'unreadForUser'
+        ])
+        && request.resource.data.keys().hasAll([
+          'uid', 'username', 'status', 'createdAt', 'lastMessageAt', 'lastMessagePreview',
+          'lastSenderName', 'lastSenderRole', 'unreadForStaff', 'unreadForUser'
+        ])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.username is string
+        && request.resource.data.username.size() <= 180
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.lastMessageAt == request.time
+        && request.resource.data.lastMessagePreview is string
+        && request.resource.data.lastMessagePreview.size() <= 400
+        && request.resource.data.lastSenderName is string
+        && request.resource.data.lastSenderName.size() <= 180
+        && request.resource.data.lastSenderRole == 'user'
+        && request.resource.data.unreadForStaff == true
+        && request.resource.data.unreadForUser == false;
+
+      allow update: if (
+        owner(chatId)
+        && request.resource.data.uid == resource.data.uid
+        && (
+          // The member opened the chat and read the replies.
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['unreadForUser'])
+            && request.resource.data.unreadForUser == false
+          )
+          // The member sent a new message (this also re-opens a resolved chat).
+          || (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'username', 'status', 'lastMessageAt', 'lastMessagePreview',
+              'lastSenderName', 'lastSenderRole', 'unreadForStaff', 'unreadForUser'
+            ])
+            && request.resource.data.username is string
+            && request.resource.data.username.size() <= 180
+            && request.resource.data.status == 'open'
+            && request.resource.data.lastMessageAt == request.time
+            && request.resource.data.lastMessagePreview is string
+            && request.resource.data.lastMessagePreview.size() <= 400
+            && request.resource.data.lastSenderName is string
+            && request.resource.data.lastSenderName.size() <= 180
+            && request.resource.data.lastSenderRole == 'user'
+            && request.resource.data.unreadForStaff == true
+            && request.resource.data.unreadForUser == false
+          )
+        )
+      ) || (
+        // Owner / admins: reply, mark as read, resolve or re-open.
+        isFantzawyaAdmin()
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'lastMessageAt', 'lastMessagePreview', 'lastSenderName', 'lastSenderRole',
+          'unreadForStaff', 'unreadForUser'
+        ])
+        && request.resource.data.status in ['open', 'resolved']
+        && request.resource.data.lastMessagePreview is string
+        && request.resource.data.lastMessagePreview.size() <= 400
+        && request.resource.data.lastSenderName is string
+        && request.resource.data.lastSenderName.size() <= 180
+        && request.resource.data.lastSenderRole in ['user', 'admin', 'owner']
+        && request.resource.data.unreadForStaff is bool
+        && request.resource.data.unreadForUser is bool
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastMessageAt'])
+          || request.resource.data.lastMessageAt == request.time
+        )
+      );
+
+      // Conversations are never deleted from the app.
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if owner(chatId) || isFantzawyaAdmin();
+
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly([
+            'senderUid', 'senderName', 'senderRole', 'roleLabel', 'text', 'imageUrl', 'createdAt'
+          ])
+          && request.resource.data.keys().hasAll([
+            'senderUid', 'senderName', 'senderRole', 'roleLabel', 'text', 'imageUrl', 'createdAt'
+          ])
+          && request.resource.data.senderUid == request.auth.uid
+          && request.resource.data.senderName is string
+          && request.resource.data.senderName.size() >= 1
+          && request.resource.data.senderName.size() <= 180
+          && request.resource.data.roleLabel is string
+          && request.resource.data.roleLabel.size() <= 150
+          && request.resource.data.text is string
+          && request.resource.data.text.size() <= 6000
+          && request.resource.data.imageUrl is string
+          && request.resource.data.imageUrl.size() <= 350000
+          && (request.resource.data.text.size() > 0 || request.resource.data.imageUrl.size() > 0)
+          && (
+            request.resource.data.imageUrl.size() == 0
+            || request.resource.data.imageUrl.matches('data:image/jpeg;base64,.*')
+          )
+          && request.resource.data.createdAt == request.time
+          && (
+            // The member writing in their own conversation.
+            (
+              owner(chatId)
+              && request.resource.data.senderRole == 'user'
+              && request.resource.data.roleLabel == ''
+            )
+            // Owner or an admin answering. Only the real owner account can be labelled "owner".
+            || (
+              isFantzawyaAdmin()
+              && (
+                request.resource.data.senderRole == 'admin'
+                || (request.resource.data.senderRole == 'owner' && isFantzawyaOwner())
+              )
+            )
+          );
+
+        // Messages are permanent: no edits, no deletes.
+        allow update, delete: if false;
+      }
     }
 
   }

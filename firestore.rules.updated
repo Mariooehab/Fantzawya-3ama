@@ -149,7 +149,7 @@ service cloud.firestore {
         && (!('coverUrl' in request.resource.data)
           || (
             request.resource.data.coverUrl is string
-            && request.resource.data.coverUrl.size() <= 2000
+            && request.resource.data.coverUrl.size() <= 40000
           ))
         && (!('studyTimeZone' in request.resource.data)
           || (
@@ -192,7 +192,7 @@ service cloud.firestore {
           .affectedKeys().hasAny(['coverUrl'])
           || (
             request.resource.data.coverUrl is string
-            && request.resource.data.coverUrl.size() <= 2000
+            && request.resource.data.coverUrl.size() <= 40000
           ))
         && (!request.resource.data.diff(resource.data)
           .affectedKeys().hasAny(['email'])
@@ -343,7 +343,7 @@ service cloud.firestore {
         && (!('isOwner' in request.resource.data)
           || request.resource.data.isOwner is bool)
         && request.resource.data.coverUrl is string
-        && request.resource.data.coverUrl.size() <= 2000
+        && request.resource.data.coverUrl.size() <= 40000
         && request.resource.data.updatedAt == request.time;
 
       allow delete: if false;

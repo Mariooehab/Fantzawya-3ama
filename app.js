@@ -51,8 +51,10 @@ import {
     onSnapshot,
     runTransaction,
     writeBatch,
+    limitToLast,
     Timestamp
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
+import { createSupportChat } from "./support-chat.js?v=20261216";
 
 
 let ownerNoticeUnsubscribe = null;
@@ -341,14 +343,15 @@ if (window.Capacitor?.isNativePlatform?.()) {
 
 
 /* PAGE NAVIGATION */
+let supportChatController = null; // created near the admin panel code once every dependency exists
 function showPage(pageName) {
-    const validPages = ["overview", "study", "prayers", "exams", "challenges", "leaderboard", "friends", "blocks", "league", "todo", "backlog", "profile", "admin"];
+    const validPages = ["overview", "study", "prayers", "exams", "challenges", "leaderboard", "friends", "blocks", "league", "todo", "backlog", "profile", "help", "admin"];
     const canOpenPrayerPage = pageName !== "prayers" || currentProfile?.religion === "muslim";
     const canOpenAdminPage = pageName !== "admin" || ["owner", "owner_wife", "admin", "custom_admin"].includes(fantzawyaAdminRole);
     const selected = validPages.includes(pageName) && canOpenPrayerPage && canOpenAdminPage ? pageName : "overview";
     document.querySelectorAll(".app-page").forEach(page => page.classList.toggle("active", page.dataset.page === selected));
     document.querySelectorAll("[data-page]").forEach(link => link.classList.toggle("active", link.dataset.page === selected));
-    const titles = { overview: "Dashboard", study: "Study Timer", prayers: "Prayers", exams: "Exam Countdown", challenges: "Study Session", leaderboard: "All-time Leaderboard", friends: "Friends", blocks: "Blocked Members", league: "Study League", todo: "To-do & Notes", backlog: "المتراكم", profile: "My Profile", admin: "Admin Control Center" };
+    const titles = { overview: "Dashboard", study: "Study Timer", prayers: "Prayers", exams: "Exam Countdown", challenges: "Study Session", leaderboard: "All-time Leaderboard", friends: "Friends", blocks: "Blocked Members", league: "Study League", todo: "To-do & Notes", backlog: "المتراكم", profile: "My Profile", help: "Help & Support", admin: "Admin Control Center" };
     const heading = document.querySelector(".topbar h2");
     if (heading) heading.textContent = titles[selected];
     if (history.replaceState) history.replaceState(null, "", `#${selected}`);
@@ -356,6 +359,9 @@ function showPage(pageName) {
     if (selected === "prayers") updatePrayerPage();
     if (selected === "backlog") backlogController.load();
     if (selected === "blocks") loadBlockedMembers();
+    // The support chat only listens to Firestore while its page is on screen.
+    if (selected === "help") supportChatController?.open();
+    else supportChatController?.close();
 }
 document.querySelectorAll(".nav-link[data-page], .mobile-nav-link[data-page]").forEach(link => {
     link.addEventListener("click", event => {
@@ -1023,7 +1029,7 @@ async function loadDashboard(user, fallbackUsername = "") {
     document.getElementById("profileAvatar").textContent = initial;
     document.getElementById("editUsername").value = username;
     setAvatarPickerValue(profile.avatarUrl || "");
-    document.getElementById("editCoverUrl").value = profile.coverUrl || "";
+    setCoverPickerValue(profile.coverUrl || "");
     applyCover(profile.coverUrl || "");
     document.getElementById("newEmail").value = user.email || email;
     applyAvatar(profile.avatarUrl || "", initial);
@@ -1190,21 +1196,42 @@ function validUsername(value) {
     return Array.from(value).length >= 3 && Array.from(value).length <= 20;
 }
 
-/* PROFILE PHOTO PICKER: choose a photo from the phone/computer, crop to a square, shrink it and keep it as a small data URL. */
-const AVATAR_PICK_SIZE = 128;
-const AVATAR_MAX_CHARS = 12000; // must stay below the avatarUrl size limit in firestore.rules
-const AVATAR_MAX_SOURCE_BYTES = 25 * 1024 * 1024;
+/* PHOTO PICKERS (profile photo + cover): choose from the phone/computer, crop, shrink and keep as a small data URL. */
+const PHOTO_MAX_SOURCE_BYTES = 25 * 1024 * 1024;
+// maxChars must stay below the avatarUrl / coverUrl size limits in firestore.rules
+const PHOTO_PICKERS = {
+    avatar: {
+        width: 128, height: 128, maxChars: 12000,
+        valueId: "editAvatarUrl", previewId: "editAvatarPreview", fileId: "editAvatarFile",
+        chooseId: "chooseAvatarBtn", removeId: "removeAvatarBtn", chooseLabel: "CHOOSE PHOTO", noun: "Photo"
+    },
+    cover: {
+        width: 480, height: 150, maxChars: 30000,
+        valueId: "editCoverUrl", previewId: "editCoverPreview", fileId: "editCoverFile",
+        chooseId: "chooseCoverBtn", removeId: "removeCoverBtn", chooseLabel: "CHOOSE COVER", noun: "Cover"
+    }
+};
 
-function setAvatarPickerValue(url) {
-    const input = document.getElementById("editAvatarUrl");
+function isUploadedPhoto(value) {
+    return /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(value);
+}
+
+function setPhotoPickerValue(kind, url) {
+    const config = PHOTO_PICKERS[kind];
+    const input = document.getElementById(config.valueId);
     if (input) input.value = url || "";
-    const preview = document.getElementById("editAvatarPreview");
+    const preview = document.getElementById(config.previewId);
     if (!preview) return;
-    const initial = (document.getElementById("editUsername")?.value || currentProfile?.username || "U").trim().charAt(0).toUpperCase() || "U";
-    preview.textContent = url ? "" : initial;
+    if (kind === "avatar") {
+        const initial = (document.getElementById("editUsername")?.value || currentProfile?.username || "U").trim().charAt(0).toUpperCase() || "U";
+        preview.textContent = url ? "" : initial;
+    }
     preview.classList.remove("has-photo");
     setProfileImage(preview, url, { alt: "", loading: "eager", priority: "low" });
 }
+
+function setAvatarPickerValue(url) { setPhotoPickerValue("avatar", url); }
+function setCoverPickerValue(url) { setPhotoPickerValue("cover", url); }
 
 function loadImageFromFile(file) {
     return new Promise((resolve, reject) => {
@@ -1219,62 +1246,73 @@ function loadImageFromFile(file) {
     });
 }
 
-async function resizeAvatarFile(file) {
+/* Center-crops the image to the picker's aspect ratio, scales it down and returns a JPEG data URL under maxChars. */
+async function resizePhotoFile(file, { width, height, maxChars }) {
     const image = await loadImageFromFile(file);
-    const side = Math.min(image.naturalWidth, image.naturalHeight);
-    if (!side) throw new Error("Could not read this image. Try a JPG or PNG photo.");
+    const sourceWidth = image.naturalWidth;
+    const sourceHeight = image.naturalHeight;
+    if (!sourceWidth || !sourceHeight) throw new Error("Could not read this image. Try a JPG or PNG photo.");
+    const targetRatio = width / height;
+    let cropWidth = sourceWidth;
+    let cropHeight = sourceWidth / targetRatio;
+    if (cropHeight > sourceHeight) {
+        cropHeight = sourceHeight;
+        cropWidth = sourceHeight * targetRatio;
+    }
     const canvas = document.createElement("canvas");
-    canvas.width = AVATAR_PICK_SIZE;
-    canvas.height = AVATAR_PICK_SIZE;
+    canvas.width = width;
+    canvas.height = height;
     const context = canvas.getContext("2d");
     context.fillStyle = "#ffffff"; // JPEG has no transparency
-    context.fillRect(0, 0, AVATAR_PICK_SIZE, AVATAR_PICK_SIZE);
+    context.fillRect(0, 0, width, height);
     context.drawImage(
         image,
-        (image.naturalWidth - side) / 2, (image.naturalHeight - side) / 2, side, side,
-        0, 0, AVATAR_PICK_SIZE, AVATAR_PICK_SIZE
+        (sourceWidth - cropWidth) / 2, (sourceHeight - cropHeight) / 2, cropWidth, cropHeight,
+        0, 0, width, height
     );
-    for (let quality = 0.85; quality >= 0.35; quality -= 0.1) {
+    for (let quality = 0.85; quality >= 0.3; quality -= 0.05) {
         const dataUrl = canvas.toDataURL("image/jpeg", quality);
-        if (dataUrl.length <= AVATAR_MAX_CHARS) return dataUrl;
+        if (dataUrl.length <= maxChars) return dataUrl;
     }
     throw new Error("This photo could not be shrunk enough. Try a different photo.");
 }
 
-const chooseAvatarBtn = document.getElementById("chooseAvatarBtn");
-const removeAvatarBtn = document.getElementById("removeAvatarBtn");
-const avatarFileInput = document.getElementById("editAvatarFile");
-if (chooseAvatarBtn && avatarFileInput) {
-    chooseAvatarBtn.addEventListener("click", () => avatarFileInput.click());
-    avatarFileInput.addEventListener("change", async () => {
-        const file = avatarFileInput.files?.[0];
-        avatarFileInput.value = "";
-        if (!file) return;
-        if (file.type && !file.type.startsWith("image/")) {
-            setInlineStatus("profileStatus", "Please choose an image file.", true);
-            return;
-        }
-        if (file.size > AVATAR_MAX_SOURCE_BYTES) {
-            setInlineStatus("profileStatus", "That photo is too large. Choose one under 25 MB.", true);
-            return;
-        }
-        chooseAvatarBtn.disabled = true;
-        chooseAvatarBtn.textContent = "PROCESSING...";
-        try {
-            setAvatarPickerValue(await resizeAvatarFile(file));
-            setInlineStatus("profileStatus", "Photo ready. Press SAVE PROFILE to apply it.");
-        } catch (error) {
-            console.error("Profile photo error:", error);
-            setInlineStatus("profileStatus", error.message || "Could not use this photo.", true);
-        } finally {
-            chooseAvatarBtn.disabled = false;
-            chooseAvatarBtn.textContent = "CHOOSE PHOTO";
-        }
+Object.entries(PHOTO_PICKERS).forEach(([kind, config]) => {
+    const chooseButton = document.getElementById(config.chooseId);
+    const removeButton = document.getElementById(config.removeId);
+    const fileInput = document.getElementById(config.fileId);
+    if (chooseButton && fileInput) {
+        chooseButton.addEventListener("click", () => fileInput.click());
+        fileInput.addEventListener("change", async () => {
+            const file = fileInput.files?.[0];
+            fileInput.value = "";
+            if (!file) return;
+            if (file.type && !file.type.startsWith("image/")) {
+                setInlineStatus("profileStatus", "Please choose an image file.", true);
+                return;
+            }
+            if (file.size > PHOTO_MAX_SOURCE_BYTES) {
+                setInlineStatus("profileStatus", "That photo is too large. Choose one under 25 MB.", true);
+                return;
+            }
+            chooseButton.disabled = true;
+            chooseButton.textContent = "PROCESSING...";
+            try {
+                setPhotoPickerValue(kind, await resizePhotoFile(file, config));
+                setInlineStatus("profileStatus", `${config.noun} ready. Press SAVE PROFILE to apply it.`);
+            } catch (error) {
+                console.error(`Profile ${kind} photo error:`, error);
+                setInlineStatus("profileStatus", error.message || "Could not use this photo.", true);
+            } finally {
+                chooseButton.disabled = false;
+                chooseButton.textContent = config.chooseLabel;
+            }
+        });
+    }
+    if (removeButton) removeButton.addEventListener("click", () => {
+        setPhotoPickerValue(kind, "");
+        setInlineStatus("profileStatus", `${config.noun} removed. Press SAVE PROFILE to apply it.`);
     });
-}
-if (removeAvatarBtn) removeAvatarBtn.addEventListener("click", () => {
-    setAvatarPickerValue("");
-    setInlineStatus("profileStatus", "Photo removed. Press SAVE PROFILE to apply it.");
 });
 
 const saveProfileBtn = document.getElementById("saveProfileBtn");
@@ -1285,17 +1323,22 @@ if (saveProfileBtn) saveProfileBtn.addEventListener("click", async () => {
     const username = normalizeUsername(document.getElementById("editUsername").value);
     const avatarUrl = document.getElementById("editAvatarUrl").value.trim();
     const coverUrl = document.getElementById("editCoverUrl").value.trim();
-    const avatarIsUpload = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(avatarUrl);
+    const avatarIsUpload = isUploadedPhoto(avatarUrl);
+    const coverIsUpload = isUploadedPhoto(coverUrl);
     if (avatarUrl && !avatarIsUpload && !/^https?:\/\//i.test(avatarUrl)) {
         setInlineStatus("profileStatus", "The profile photo is not valid. Choose it again.", true);
         return;
     }
-    if (avatarUrl.length > AVATAR_MAX_CHARS && avatarIsUpload) {
+    if (avatarIsUpload && avatarUrl.length > PHOTO_PICKERS.avatar.maxChars) {
         setInlineStatus("profileStatus", "The profile photo is too large. Choose a different one.", true);
         return;
     }
-    if (coverUrl && !/^https?:\/\//i.test(coverUrl)) {
-        setInlineStatus("profileStatus", "Cover URL must start with https:// or http://", true);
+    if (coverUrl && !coverIsUpload && !/^https?:\/\//i.test(coverUrl)) {
+        setInlineStatus("profileStatus", "The cover photo is not valid. Choose it again.", true);
+        return;
+    }
+    if (coverIsUpload && coverUrl.length > PHOTO_PICKERS.cover.maxChars) {
+        setInlineStatus("profileStatus", "The cover photo is too large. Choose a different one.", true);
         return;
     }
 
@@ -1336,7 +1379,7 @@ if (saveProfileBtn) saveProfileBtn.addEventListener("click", async () => {
         document.getElementById("topbarUsername").textContent = username;
         document.getElementById("profileUsername").textContent = username;
         setAvatarPickerValue(avatarUrl);
-        document.getElementById("editCoverUrl").value = coverUrl;
+        setCoverPickerValue(coverUrl);
         applyAvatar(avatarUrl, username.charAt(0).toUpperCase());
         applyCover(coverUrl);
         setInlineStatus("profileStatus", "Profile updated successfully. Friends will see the latest profile details.");
@@ -8687,11 +8730,48 @@ function fantzawyaWatchOwnStudyPenalties(uid) {
     });
 }
 
+/* SUPPORT CHAT (Help page): who is writing, and the red badge in the menu */
+function getSupportContext() {
+    const user = auth.currentUser;
+    const role = isOwnerAccount(user) ? "owner" : fantzawyaAdminRole;
+    const isStaff = ["owner", "owner_wife", "admin", "custom_admin"].includes(role);
+    const customName = fantzawyaAdminRoleDefinition?.name || fantzawyaAdminRoleData?.customRoleName || "ADMIN";
+    const customIcon = fantzawyaAdminRoleDefinition?.icon || fantzawyaAdminRoleData?.customRoleIcon || "🛡️";
+    const roleLabel = role === "owner" ? "👑 OWNER"
+        : role === "owner_wife" ? "💗 OWNER'S WIFE"
+        : role === "custom_admin" ? `${customIcon} ${String(customName).toUpperCase()}`
+        : role === "admin" ? "🛡️ ADMIN"
+        : "";
+    const username = String(currentProfile?.username || (user?.email || "").split("@")[0] || "Member").trim().slice(0, 40) || "Member";
+    return { uid: user?.uid || null, username, role, isStaff, roleLabel: roleLabel.slice(0, 40) };
+}
+
+function setHelpNavBadge(count) {
+    ["helpNavBadge", "mobileHelpNavBadge"].forEach(id => {
+        const badge = document.getElementById(id);
+        if (!badge) return;
+        badge.textContent = count > 9 ? "9+" : String(count);
+        badge.hidden = !(count > 0);
+    });
+}
+
+supportChatController = createSupportChat({
+    db,
+    auth,
+    fs: { collection, doc, getDoc, getDocs, onSnapshot, query, orderBy, limit, limitToLast, where, writeBatch, serverTimestamp, updateDoc },
+    getContext: getSupportContext,
+    onBadge: setHelpNavBadge
+});
+
 onAuthStateChanged(auth, user => {
-    fantzawyaRefreshAdminAccess(user).catch(error => {
+    fantzawyaRefreshAdminAccess(user).then(() => {
+        if (user) supportChatController?.refreshBadge();
+    }).catch(error => {
         console.error("Fantzawya admin access initialization failed:", error);
     });
     if (!user) {
+        supportChatController?.close();
+        setHelpNavBadge(0);
         initOwnerNotices(null);
         fantzawyaWatchOwnStudyPenalties(null);
         fantzawyaWatchOwnPublicStudyProfile(null);
