@@ -8784,8 +8784,9 @@ onAuthStateChanged(auth, user => {
 });
 
 
-/* FANTZAWYA PREMIUM — Paymob hosted checkout */
+/* FANTZAWYA PREMIUM — manual WhatsApp subscriptions */
 const PREMIUM_API_BASE = "https://fantzawya-payments.01283618091mahmoud.workers.dev";
+const PREMIUM_WHATSAPP = "201289243824";
 
 async function refreshPremiumStatus(user = auth.currentUser) {
     const textNode = document.getElementById("premiumStatusText");
@@ -8811,47 +8812,26 @@ async function refreshPremiumStatus(user = auth.currentUser) {
         } else {
             badge.textContent = "NOT ACTIVE";
             if (profileBadge) profileBadge.textContent = "COMMUNITY MEMBER";
-            textNode.textContent = "Remove ads and get your Premium profile badge.";
+            textNode.textContent = "Contact us on WhatsApp to request Premium and remove ads.";
         }
     } catch (error) {
         if (messageNode) messageNode.textContent = error.message;
     }
 }
 
-async function startPremiumCheckout() {
-    const button = document.getElementById("premiumSubscribeBtn");
-    const phoneInput = document.getElementById("premiumPhone");
+function startManualPremiumRequest() {
     const messageNode = document.getElementById("premiumPaymentMessage");
     const user = auth.currentUser;
-    if (!button || !phoneInput || !messageNode || !user) return;
-    const phone = phoneInput.value.trim();
-    if (!/^\+?[0-9\s()-]{8,20}$/.test(phone)) {
-        messageNode.textContent = "Enter a valid phone number, including country code.";
-        phoneInput.focus();
-        return;
-    }
-    button.disabled = true;
-    messageNode.textContent = "Preparing secure Paymob checkout…";
-    try {
-        const token = await user.getIdToken();
-        const response = await fetch(PREMIUM_API_BASE + "/api/create-payment", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
-            body: JSON.stringify({ plan: "monthly", phone })
-        });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(data.error || "Could not start payment.");
-        if (!data.checkoutUrl || !data.checkoutUrl.startsWith("https://accept.paymob.com/")) {
-            throw new Error("Paymob returned an invalid checkout URL.");
-        }
-        window.location.assign(data.checkoutUrl);
-    } catch (error) {
-        messageNode.textContent = error.message || "Payment could not be started.";
-        button.disabled = false;
-    }
+    if (!user) return;
+    const message = "Hello! I want to subscribe to Fantzawya Premium for 1 month (19 EGP).\nUsername: " +
+        (user.displayName || "Not set") + "\nEmail: " + (user.email || "Not available") +
+        "\nUID: " + user.uid + "\nPlease send me the transfer details.";
+    const url = "https://wa.me/" + PREMIUM_WHATSAPP + "?text=" + encodeURIComponent(message);
+    window.open(url, "_blank", "noopener,noreferrer");
+    if (messageNode) messageNode.textContent = "WhatsApp opened. Send your request and follow the transfer instructions. Premium activates after the owner verifies your payment.";
 }
 
-document.getElementById("premiumSubscribeBtn")?.addEventListener("click", startPremiumCheckout);
+document.getElementById("premiumSubscribeBtn")?.addEventListener("click", startManualPremiumRequest);
 document.getElementById("premiumRefreshBtn")?.addEventListener("click", () => refreshPremiumStatus());
 
 /* END FANTZAWYA ADMIN PANEL */
