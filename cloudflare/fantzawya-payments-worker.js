@@ -213,6 +213,42 @@ async function processPaymobWebhook(request, env) {
   ]);
   return json({ received: true, paid: true });
 }
+async function grantManualPremium(request, env, owner) {
+  const body = await readJson(request);
+  const uid = String(body.userId || "").trim();
+  const days = Number(body.days);
+  if (!validUid(uid)) return json({ error: "Enter a valid user UID." }, 400);
+  if (!Number.isInteger(days) || ![30, 90, 180, 365].includes(days)) {
+    return json({ error: "Choose 30, 90, 180 or 365 days." }, 400);
+  }
+  const now = new Date();
+  const previous = await env.DB.prepare(`SELECT expires_at FROM subscriptions
+    WHERE user_id = ? AND status = 'active' AND expires_at > ?
+    ORDER BY expires_at DESC LIMIT 1`).bind(uid, now.toISOString()).first();
+  const startsAt = previous ? new Date(previous.expires_at) : now;
+  const expiresAt = new Date(startsAt.getTime() + days * 86400000);
+  const id = "manual_" + crypto.randomUUID();
+  await env.DB.prepare(`INSERT INTO subscriptions
+    (id, user_id, plan, status, amount, currency, starts_at, expires_at)
+    VALUES (?, ?, 'manual', 'active', 0, 'EGP', ?, ?)`)
+    .bind(id, uid, startsAt.toISOString(), expiresAt.toISOString()).run();
+  return json({ success: true, userId: uid, startsAt: startsAt.toISOString(), expiresAt: expiresAt.toISOString() });
+}
+async function revokeManualPremium(request, env) {
+  const body = await readJson(request);
+  const uid = String(body.userId || "").trim();
+  if (!validUid(uid)) return json({ error: "Enter a valid user UID." }, 400);
+  const result = await env.DB.prepare("UPDATE subscriptions SET status='cancelled' WHERE user_id=? AND status='active' AND plan='manual'")
+    .bind(uid).run();
+  return json({ success: true, revoked: (result.meta?.changes || 0) > 0 });
+}
+async function listPremiumSubscriptions(env) {
+  const now = new Date().toISOString();
+  const result = await env.DB.prepare(`SELECT id, user_id, plan, status, starts_at, expires_at
+    FROM subscriptions WHERE status='active' AND expires_at > ?
+    ORDER BY expires_at DESC LIMIT 500`).bind(now).all();
+  return json({ subscriptions: result.results || [] });
+}
 async function grantExemption(request, env, owner) {
   const body = await readJson(request);
   const uid = String(body.userId || "").trim();
@@ -262,6 +298,15 @@ export default {
       } else if (request.method === "GET" && path === "/api/me/status") {
         const user = await verifyFirebaseUser(request, env);
         response = json({ success: true, ...(await getAdFreeStatus(user.uid, env)) });
+      } else if (request.method === "GET" && path === "/api/admin/subscriptions") {
+        await requireOwner(request, env);
+        response = await listPremiumSubscriptions(env);
+      } else if (request.method === "POST" && path === "/api/admin/subscriptions/grant") {
+        const owner = await requireOwner(request, env);
+        response = await grantManualPremium(request, env, owner);
+      } else if (request.method === "POST" && path === "/api/admin/subscriptions/revoke") {
+        await requireOwner(request, env);
+        response = await revokeManualPremium(request, env);
       } else if (request.method === "GET" && path === "/api/admin/exemptions") {
         await requireOwner(request, env);
         response = await listExemptions(env);
