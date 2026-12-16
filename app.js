@@ -8822,13 +8822,43 @@ async function refreshPremiumStatus(user = auth.currentUser) {
 function startManualPremiumRequest() {
     const messageNode = document.getElementById("premiumPaymentMessage");
     const user = auth.currentUser;
-    if (!user) return;
-    const message = "Hello! I want to subscribe to Fantzawya Premium for 1 month (19 EGP).\nUsername: " +
-        (user.displayName || "Not set") + "\nEmail: " + (user.email || "Not available") +
-        "\nUID: " + user.uid + "\nPlease send me the transfer details.";
+    if (!user) {
+        if (messageNode) messageNode.textContent = "Please sign in first.";
+        return;
+    }
+
+    const planSelect = document.getElementById("premiumPlanSelect");
+    const selectedPlan = planSelect?.selectedOptions?.[0];
+    const planKey = planSelect?.value || "monthly";
+    const plans = {
+        monthly: { name: "1 Month", days: 30, price: 19 },
+        quarterly: { name: "3 Months", days: 90, price: 49 },
+        yearly: { name: "1 Year", days: 365, price: 149 }
+    };
+    const plan = plans[planKey] || plans.monthly;
+    const username = String(currentProfile?.username || user.displayName ||
+        (user.email ? user.email.split("@")[0] : "") || "Unknown").trim();
+
+    const message = [
+        "مرحباً، عايز أشترك في Fantzawya 3ama Premium.",
+        "",
+        "تفاصيل الاشتراك:",
+        "الباقة: " + plan.name,
+        "المدة: " + plan.days + " يوم",
+        "السعر: " + plan.price + " جنيه مصري",
+        "",
+        "بيانات الحساب:",
+        "Username: " + username,
+        "Email: " + (user.email || "غير متاح"),
+        "Firebase UID: " + user.uid,
+        "",
+        "من فضلك ابعتلي طريقة التحويل وتفاصيل الدفع."
+    ].join("\n");
+
     const url = "https://wa.me/" + PREMIUM_WHATSAPP + "?text=" + encodeURIComponent(message);
-    window.open(url, "_blank", "noopener,noreferrer");
-    if (messageNode) messageNode.textContent = "WhatsApp opened. Send your request and follow the transfer instructions. Premium activates after the owner verifies your payment.";
+    const whatsappWindow = window.open(url, "_blank");
+    if (!whatsappWindow) window.location.href = url;
+    if (messageNode) messageNode.textContent = "اتفتح واتساب برسالة فيها الباقة وبيانات حسابك. الاشتراك بيتفعل بعد مراجعة التحويل يدوياً.";
 }
 
 document.getElementById("premiumSubscribeBtn")?.addEventListener("click", startManualPremiumRequest);
