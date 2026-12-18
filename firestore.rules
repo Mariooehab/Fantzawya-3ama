@@ -1808,6 +1808,48 @@ service cloud.firestore {
       allow delete: if request.auth != null && resource.data.recipientUid == request.auth.uid;
     }
 
+    // MEMBER WARNINGS: staff send them (optionally tied to one of the member's study sessions);
+    // only the recipient (and staff) can read one, and the recipient can only mark it as read.
+    match /userWarnings/{warningId} {
+      allow create: if isFantzawyaAdmin()
+        && request.resource.data.keys().hasOnly(['recipientUid', 'recipientUsername', 'category', 'reason', 'sessionId', 'sessionSummary', 'senderUid', 'senderName', 'createdAt', 'read'])
+        && request.resource.data.keys().hasAll(['recipientUid', 'recipientUsername', 'category', 'reason', 'sessionId', 'sessionSummary', 'senderUid', 'senderName', 'createdAt', 'read'])
+        && request.resource.data.recipientUid is string
+        && request.resource.data.recipientUid.size() > 0
+        && request.resource.data.recipientUid != request.auth.uid
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.recipientUid))
+        && request.resource.data.recipientUsername is string
+        && request.resource.data.recipientUsername.size() <= 40
+        && request.resource.data.category in ['inappropriate_language', 'suspicious_study_time', 'other']
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() >= 1
+        && request.resource.data.reason.size() <= 500
+        && (
+          request.resource.data.sessionId == null
+          || (
+            request.resource.data.sessionId is string
+            && request.resource.data.sessionId.size() > 0
+            && request.resource.data.sessionId.size() <= 128
+            && exists(/databases/$(database)/documents/studySessions/$(request.resource.data.sessionId))
+            && get(/databases/$(database)/documents/studySessions/$(request.resource.data.sessionId)).data.uid == request.resource.data.recipientUid
+          )
+        )
+        && (request.resource.data.sessionSummary == null || request.resource.data.sessionSummary is map)
+        && request.resource.data.senderUid == request.auth.uid
+        && request.resource.data.senderName is string
+        && request.resource.data.senderName.size() <= 80
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.read == false;
+      allow read: if signedIn()
+        && (resource.data.recipientUid == request.auth.uid || isFantzawyaAdmin());
+      allow update: if signedIn()
+        && resource.data.recipientUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'readAt'])
+        && request.resource.data.read == true
+        && request.resource.data.readAt == request.time;
+      allow delete: if isFantzawyaAdmin();
+    }
+
 
     // SUPPORT CHAT (Help page)
     // One conversation per member: the document id is the member's uid.

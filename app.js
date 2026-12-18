@@ -55,7 +55,23 @@ import {
     Timestamp
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 import { createSupportChat } from "./support-chat.js?v=20261216";
+import { describeSession, pickNextWarning, warningCategoryTitle } from "./warnings-utils.js?v=20261218";
 
+
+/* While an element is in browser fullscreen (study timer / study clock) the browser only draws that element,
+   so anything appended to <body> disappears. Notices registered here are moved inside the fullscreen element
+   while it is active, and back to <body> when fullscreen ends. */
+const aboveFullscreenNotices = new Set();
+function placeAboveFullscreen(element) {
+    const host = document.fullscreenElement || document.webkitFullscreenElement || document.body;
+    if (element.parentNode !== host) host.appendChild(element);
+}
+function keepAboveFullscreen(element) {
+    aboveFullscreenNotices.add(element);
+    placeAboveFullscreen(element);
+}
+["fullscreenchange", "webkitfullscreenchange"].forEach(eventName =>
+    document.addEventListener(eventName, () => aboveFullscreenNotices.forEach(placeAboveFullscreen)));
 
 let ownerNoticeUnsubscribe = null;
 function initOwnerNotices(uid) {
@@ -81,6 +97,62 @@ function initOwnerNotices(uid) {
         notice.querySelector("#ownerPersonalNoticeMessage").textContent=(item.body||"")+"\n\nWREITEN BY: "+(item.writtenBy||item.senderName||"Fantzawya Team");
         notice.hidden=false;
     },error=>console.error("Owner notice listener failed",error));
+}
+
+/* MEMBER WARNINGS: a private warning sent from the owner console shows up only in the recipient's account.
+   "Contact Support" marks it as seen and opens the Help & Support page. */
+let userWarningUnsubscribe = null;
+let userWarningUid = null;
+const dismissedWarningIds = new Set();
+function initUserWarnings(uid) {
+    // The auth callback can fire more than once for the same member: keep the live listener and the open message.
+    if (uid && uid === userWarningUid && userWarningUnsubscribe) return;
+    userWarningUnsubscribe?.(); userWarningUnsubscribe = null;
+    userWarningUid = uid || null;
+    document.getElementById("userWarningModal")?.setAttribute("hidden", "");
+    if (!uid) return;
+    let modal = document.getElementById("userWarningModal");
+    if (!modal) {
+        modal = document.createElement("div");
+        modal.id = "userWarningModal"; modal.hidden = true;
+        modal.setAttribute("role", "alertdialog"); modal.setAttribute("aria-modal", "true");
+        modal.setAttribute("aria-labelledby", "userWarningTitle"); modal.setAttribute("aria-describedby", "userWarningReason");
+        modal.innerHTML = `<div class="user-warning-card"><div class="user-warning-icon" aria-hidden="true">⚠️</div><div class="user-warning-copy"><span class="user-warning-label">OFFICIAL WARNING</span><strong id="userWarningTitle">Warning</strong><p id="userWarningReason" dir="auto"></p><small id="userWarningSession"></small></div><div class="user-warning-actions"><button id="userWarningSupport" type="button">Contact Support</button><button id="userWarningAck" type="button">I understand</button></div></div>`;
+        const css = document.createElement("style");
+        css.textContent = `#userWarningModal{position:fixed;inset:0;z-index:2147482600;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(4,6,10,.78);backdrop-filter:blur(6px);font-family:Outfit,system-ui,sans-serif;color:#f4f7f2}#userWarningModal[hidden]{display:none!important}#userWarningModal .user-warning-card{width:min(100%,460px);max-height:calc(100vh - 36px);overflow:auto;padding:24px;border:1px solid rgba(251,191,36,.5);border-radius:22px;background:linear-gradient(145deg,rgba(38,29,14,.98),rgba(16,14,12,.99));box-shadow:0 24px 80px rgba(0,0,0,.6),0 0 0 1px rgba(251,191,36,.08) inset;animation:userWarningIn .28s cubic-bezier(.2,.8,.2,1)}#userWarningModal .user-warning-icon{display:grid;place-items:center;width:52px;height:52px;margin-bottom:14px;border-radius:16px;border:1px solid rgba(251,191,36,.4);background:rgba(251,191,36,.12);font-size:26px}#userWarningModal .user-warning-label{display:block;margin-bottom:6px;color:#fbbf24;font-size:10px;font-weight:900;letter-spacing:1.6px}#userWarningModal .user-warning-copy strong{display:block;font-size:19px;font-weight:900;line-height:1.35;color:#fff7e6;overflow-wrap:anywhere}#userWarningModal .user-warning-copy p{margin:10px 0 0;color:#e8dfcc;font-size:14px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere}#userWarningModal .user-warning-copy small{display:block;margin-top:12px;color:#b9ad92;font-size:12px;overflow-wrap:anywhere}#userWarningModal .user-warning-copy small:empty{display:none}#userWarningModal .user-warning-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px}#userWarningModal .user-warning-actions button{flex:1 1 150px;margin:0;padding:12px 16px;border-radius:12px;font:inherit;font-size:14px;font-weight:800;cursor:pointer;transition:filter .18s,transform .18s}#userWarningModal .user-warning-actions button:hover{filter:brightness(1.12);transform:translateY(-1px)}#userWarningModal .user-warning-actions button:focus-visible{outline:2px solid #fbbf24;outline-offset:3px}#userWarningSupport{border:0;background:linear-gradient(110deg,#f59e0b,#ef4444);color:#fff}#userWarningAck{border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.07);color:#f4f7f2}@keyframes userWarningIn{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}`;
+        document.head.append(css); document.body.append(modal);
+        keepAboveFullscreen(modal);
+    }
+    let activeId = "";
+    const acknowledge = async openSupport => {
+        const id = activeId;
+        if (id) dismissedWarningIds.add(id);
+        modal.hidden = true; activeId = "";
+        if (openSupport) showPage("help");
+        if (id) {
+            try { await updateDoc(doc(db, "userWarnings", id), { read: true, readAt: serverTimestamp() }); }
+            catch (error) { console.error("Could not mark the warning as seen", error); }
+        }
+    };
+    modal.querySelector("#userWarningSupport").onclick = () => acknowledge(true);
+    modal.querySelector("#userWarningAck").onclick = () => acknowledge(false);
+    userWarningUnsubscribe = onSnapshot(query(collection(db, "userWarnings"), where("recipientUid", "==", uid)), snapshot => {
+        if (auth.currentUser?.uid !== uid) return;
+        const items = snapshot.docs.map(d => ({ id: d.id, ...d.data() })).filter(item => !dismissedWarningIds.has(item.id));
+        const item = pickNextWarning(items);
+        if (!item) {
+            // An empty snapshot served from the local cache is not proof that the warning is gone.
+            if (snapshot.metadata.fromCache) return;
+            modal.hidden = true; activeId = ""; return;
+        }
+        if (activeId === item.id && !modal.hidden) return;
+        activeId = item.id;
+        modal.querySelector("#userWarningTitle").textContent = "Warning: " + warningCategoryTitle(item.category);
+        modal.querySelector("#userWarningReason").textContent = item.reason || "";
+        modal.querySelector("#userWarningSession").textContent = describeSession(item.sessionSummary);
+        modal.hidden = false;
+        modal.querySelector("#userWarningSupport").focus({ preventScroll: true });
+    }, error => console.error("Warning listener failed", error));
 }
 
 /* ELEMENTS */
@@ -159,6 +231,9 @@ maintenanceStyle.textContent = `
 document.head.appendChild(maintenanceStyle);
 document.body.appendChild(maintenanceOverlay);
 document.body.appendChild(maintenanceNotice);
+// Both must stay visible while the study timer / study clock is in browser fullscreen.
+keepAboveFullscreen(maintenanceOverlay);
+keepAboveFullscreen(maintenanceNotice);
 
 let maintenanceModeActive = false;
 let maintenanceModeUnsubscribe = null;
@@ -285,6 +360,7 @@ webUpdateStyle.textContent = `
 `;
 document.head.appendChild(webUpdateStyle);
 document.body.appendChild(webUpdateNotice);
+keepAboveFullscreen(webUpdateNotice);
 let webUpdateUnsubscribe = null;
 let dismissedWebUpdateKey = "";
 let latestWebUpdateKey = "";
@@ -359,6 +435,7 @@ function showPage(pageName) {
     if (selected === "prayers") updatePrayerPage();
     if (selected === "backlog") backlogController.load();
     if (selected === "blocks") loadBlockedMembers();
+    if (selected === "leaderboard") loadWeeklyLeaderboard(auth.currentUser?.uid);
     // The support chat only listens to Firestore while its page is on screen.
     if (selected === "help") supportChatController?.open();
     else supportChatController?.close();
@@ -3360,7 +3437,7 @@ async function blockMember(person) {
             createdAt: serverTimestamp()
         });
         closeFriendProfileModal();
-        await Promise.all([loadFriends(uid), loadBlockedMembers(uid), loadWeeklyLeaderboard(uid)]);
+        await Promise.all([loadFriends(uid), loadBlockedMembers(uid), loadWeeklyLeaderboard(uid, { cachedOnly: true })]);
         appAlert("Member blocked.");
     } catch (error) {
         console.error("Could not block member:", error);
@@ -3373,7 +3450,7 @@ async function unblockMember(blockedUid) {
     if (!uid || !blockedUid) return;
     try {
         await deleteDoc(doc(db, "blocks", uid + "_" + blockedUid));
-        await Promise.all([loadBlockedMembers(uid), loadFriends(uid), loadWeeklyLeaderboard(uid)]);
+        await Promise.all([loadBlockedMembers(uid), loadFriends(uid), loadWeeklyLeaderboard(uid, { cachedOnly: true })]);
     } catch (error) {
         console.error("Could not unblock member:", error);
         appAlert("Could not unblock member (" + (error.code || error.message) + ").");
@@ -4744,6 +4821,16 @@ let studyRoomStatsUnsubscribe = null;
 let studySessionStatsUnsubscribe = null;
 let studyPenaltyStatsUnsubscribe = null;
 let studyStatsRefreshTimer = null;
+// Several listeners (sessions, room completions, penalties, own profile) all want fresh statistics right after
+// login, and each refresh re-reads every session the member ever studied. Funnel them into ONE delayed refresh.
+function queueStudyStatsRefresh(uid, delay = 800) {
+    if (auth.currentUser?.uid !== uid) return;
+    if (studyStatsRefreshTimer) clearTimeout(studyStatsRefreshTimer);
+    studyStatsRefreshTimer = setTimeout(() => {
+        studyStatsRefreshTimer = null;
+        if (auth.currentUser?.uid === uid) loadStudyStats(uid);
+    }, delay);
+}
 let activeStudyRoomId = null;
 let activeStudyRoomData = null;
 let studyRoomTicker = null;
@@ -4882,11 +4969,7 @@ async function initStudyRooms(uid) {
     if (studyRoomStatsUnsubscribe) studyRoomStatsUnsubscribe();
     if (studySessionStatsUnsubscribe) studySessionStatsUnsubscribe();
     if (studyPenaltyStatsUnsubscribe) studyPenaltyStatsUnsubscribe();
-    const refreshStudyStats = () => {
-        if (auth.currentUser?.uid !== uid) return;
-        if (studyStatsRefreshTimer) clearTimeout(studyStatsRefreshTimer);
-        studyStatsRefreshTimer = setTimeout(() => loadStudyStats(uid), 100);
-    };
+    const refreshStudyStats = () => queueStudyStatsRefresh(uid);
     studyRoomStatsUnsubscribe = onSnapshot(query(
         collection(db, "studyRoomCompletions"),
         where("uid", "==", uid)
@@ -6263,7 +6346,11 @@ function formatChallengeTime(seconds) {
 }
 
 async function loadCommunityFeatures(uid) {
-    await runDashboardFeature("weekly leaderboard", () => loadWeeklyLeaderboard(uid));
+    await runDashboardFeature("leaderboard settings", async () => {
+        await loadOwnLeaderboardSettings(uid);
+        // Opened straight on #leaderboard: the page is already on screen, so fill it now.
+        if (isLeaderboardPageOpen()) await loadWeeklyLeaderboard(uid);
+    });
     await runDashboardFeature("leaderboard updates", async () => initStudyLeaderboardUpdates(uid));
     await Promise.all([
         runDashboardFeature("study rooms", () => initStudyRooms(uid)),
@@ -6352,38 +6439,62 @@ async function joinChallenge(uid, challenge) {
     }
 }
 
-async function loadWeeklyLeaderboard(currentUid) {
+/* LEADERBOARD
+   Ranking everybody means reading every study session in the app, so it is NOT done at login any more:
+   it runs when the Leaderboard page is opened, and the result is reused for LEADERBOARD_CACHE_MS. */
+const LEADERBOARD_CACHE_MS = 10 * 60 * 1000;
+const LEADERBOARD_CACHE_SIZE = 60; // 10 are shown; the rest is spare for members the viewer has blocked
+let leaderboardCache = null;       // { builtAt, entries }
+let leaderboardLoadPromise = null;
+
+function invalidateLeaderboardCache() {
+    leaderboardCache = null;
+}
+
+function isLeaderboardPageOpen() {
+    return document.querySelector(".app-page.active")?.dataset.page === "leaderboard";
+}
+
+function applyOwnLeaderboardSettings(profile = {}) {
+    leaderboardVisibilityEnabled = profile.showMeOnLeaderboard !== false;
+    updateLeaderboardVisibilityButton(leaderboardVisibilityEnabled);
+    completedHistoryVisibilityEnabled = profile.showCompletedHistory !== false;
+    updateCompletedHistoryVisibilityButton(completedHistoryVisibilityEnabled);
+    accountPrivateEnabled = profile.isPrivate === true;
+    updateAccountPrivacyButton(accountPrivateEnabled);
+}
+
+/* One read (own public profile): keeps the privacy / visibility buttons correct without ranking anybody. */
+async function loadOwnLeaderboardSettings(currentUid) {
+    if (!currentUid || auth.currentUser?.uid !== currentUid) return;
+    const snapshot = await runFirestoreOperation("read own public profile for privacy settings", () =>
+        getDoc(doc(db, "publicProfiles", currentUid)));
     if (auth.currentUser?.uid !== currentUid) return;
-    const list = document.getElementById("leaderboardList");
-    try {
-        const [sessionsSnapshot, roomSessionsSnapshot, profilesSnapshot] = await Promise.all([
-            runFirestoreOperation("read studySessions for the global leaderboard", () => getDocs(collection(db, "studySessions"))),
-            runFirestoreOperation("read studyRoomCompletions for the global leaderboard", () => getDocs(collection(db, "studyRoomCompletions"))),
-            runFirestoreOperation("read publicProfiles for the global leaderboard", () => getDocs(collection(db, "publicProfiles")))
-        ]);
-        if (auth.currentUser?.uid !== currentUid) return;
-        const records = normalizeStudyRecords(sessionsSnapshot.docs, roomSessionsSnapshot.docs);
-        const sessionNames = new Map();
-        sessionsSnapshot.forEach(item => {
-            const data = item.data();
-            if (data.uid && data.username) sessionNames.set(data.uid, data.username);
-        });
-        const profiles = new Map(profilesSnapshot.docs.map(item => [item.id, item.data()]));
-        const blockedUids = await getBlockedMemberUids(currentUid);
-        leaderboardVisibilityEnabled = profiles.get(currentUid)?.showMeOnLeaderboard !== false;
-        updateLeaderboardVisibilityButton(leaderboardVisibilityEnabled);
-        completedHistoryVisibilityEnabled = profiles.get(currentUid)?.showCompletedHistory !== false;
-        updateCompletedHistoryVisibilityButton(completedHistoryVisibilityEnabled);
-        accountPrivateEnabled = profiles.get(currentUid)?.isPrivate === true;
-        updateAccountPrivacyButton(accountPrivateEnabled);
-        const recordsByUser = new Map();
-        records.forEach(record => {
-            if (!recordsByUser.has(record.uid)) recordsByUser.set(record.uid, []);
-            recordsByUser.get(record.uid).push(record);
-        });
-        const ranked = [...recordsByUser.entries()]
-            .filter(([uid]) => profiles.get(uid)?.showMeOnLeaderboard !== false && profiles.get(uid)?.isPrivate !== true && !blockedUids.has(uid))
-            .map(([uid, userRecords]) => {
+    applyOwnLeaderboardSettings(snapshot.exists() ? snapshot.data() : {});
+}
+
+/* The expensive part: reads ALL studySessions, studyRoomCompletions and publicProfiles. */
+async function buildLeaderboardEntries() {
+    const [sessionsSnapshot, roomSessionsSnapshot, profilesSnapshot] = await Promise.all([
+        runFirestoreOperation("read studySessions for the global leaderboard", () => getDocs(collection(db, "studySessions"))),
+        runFirestoreOperation("read studyRoomCompletions for the global leaderboard", () => getDocs(collection(db, "studyRoomCompletions"))),
+        runFirestoreOperation("read publicProfiles for the global leaderboard", () => getDocs(collection(db, "publicProfiles")))
+    ]);
+    const records = normalizeStudyRecords(sessionsSnapshot.docs, roomSessionsSnapshot.docs);
+    const sessionNames = new Map();
+    sessionsSnapshot.forEach(item => {
+        const data = item.data();
+        if (data.uid && data.username) sessionNames.set(data.uid, data.username);
+    });
+    const profiles = new Map(profilesSnapshot.docs.map(item => [item.id, item.data()]));
+    const recordsByUser = new Map();
+    records.forEach(record => {
+        if (!recordsByUser.has(record.uid)) recordsByUser.set(record.uid, []);
+        recordsByUser.get(record.uid).push(record);
+    });
+    return [...recordsByUser.entries()]
+        .filter(([uid]) => profiles.get(uid)?.showMeOnLeaderboard !== false && profiles.get(uid)?.isPrivate !== true)
+        .map(([uid, userRecords]) => {
             const profile = profiles.get(uid) || {};
             const stats = calculateStudyStatistics(userRecords, profile.studyTimeZone || "UTC");
             const penaltySeconds = Math.max(0, Math.floor(Number(profile.studyTimePenaltySeconds) || 0));
@@ -6393,65 +6504,103 @@ async function loadWeeklyLeaderboard(currentUid) {
             const isBanned = profile.isBanned === true && (!banExpiry || banExpiry > Date.now());
             return {
                 uid,
-                username: profile.username || sessionNames.get(uid) || (uid === currentUid ? currentProfile?.username : "Community Member") || "Community Member",
+                username: profile.username || sessionNames.get(uid) || "Community Member",
                 profile: { ...profile, uid, isBanned },
                 isBanned,
                 stats
             };
-        }).sort((a, b) => b.stats.totalSeconds - a.stats.totalSeconds || a.username.localeCompare(b.username)).slice(0, 10);
-        list.replaceChildren();
-        if (!ranked.length) {
-            const empty = document.createElement("p");
-            empty.className = "community-loading";
-            empty.textContent = "No members are currently visible on the leaderboard.";
-            list.append(empty);
-            return;
-        }
-        ranked.forEach((member, index) => {
-            const row = document.createElement("div");
-            row.className = `leaderboard-row${member.uid === currentUid ? " is-current-user" : ""}`;
-            const left = document.createElement("div");
-            left.className = "leaderboard-member";
-            const rank = document.createElement("span");
-            rank.className = `leaderboard-rank rank-${index + 1}`;
-            rank.textContent = String(index + 1).padStart(2, "0");
-            const name = document.createElement("strong");
-            name.textContent = member.username + (member.uid === currentUid ? " (YOU)" : "");
-            if (member.profile.isOwner === true) appendOwnerTag(name, "👑 OWNER");
-            else if (member.profile.isOwnerWife === true) appendOwnerTag(name, "💗 OWNER'S WIFE", "owner-wife-tag");
-            else if (member.profile.isAdmin === true && member.profile.adminRoleName) appendCustomAdminTag(name, member.profile);
-            else if (member.profile.isAdmin === true) appendOwnerTag(name, "🛡️ ADMIN", "admin-tag");
-            left.append(rank, name);
-            if (member.isBanned) {
-                const bannedTag = document.createElement("span");
-                bannedTag.className = "leaderboard-banned-tag";
-                bannedTag.textContent = "BANNED";
-                left.append(bannedTag);
+        })
+        .sort((a, b) => b.stats.totalSeconds - a.stats.totalSeconds || a.username.localeCompare(b.username))
+        .slice(0, LEADERBOARD_CACHE_SIZE);
+}
+
+/* cachedOnly: just redraw from what is already loaded (used after block / unblock), never hit the network. */
+async function loadWeeklyLeaderboard(currentUid, { cachedOnly = false } = {}) {
+    if (!currentUid || auth.currentUser?.uid !== currentUid) return;
+    const list = document.getElementById("leaderboardList");
+    if (!list) return;
+    try {
+        let entries = null;
+        if (leaderboardCache && (cachedOnly || Date.now() - leaderboardCache.builtAt < LEADERBOARD_CACHE_MS)) {
+            entries = leaderboardCache.entries;
+        } else if (!cachedOnly) {
+            if (!leaderboardLoadPromise) {
+                const loading = document.createElement("p");
+                loading.className = "community-loading";
+                loading.textContent = "Loading leaderboard…";
+                list.replaceChildren(loading);
+                leaderboardLoadPromise = buildLeaderboardEntries()
+                    .then(built => { leaderboardCache = { builtAt: Date.now(), entries: built }; return built; })
+                    .finally(() => { leaderboardLoadPromise = null; });
             }
-            row.classList.toggle("is-banned", member.isBanned);
-            row.tabIndex = 0;
-            row.setAttribute("role", "button");
-            row.setAttribute("aria-label", "View " + member.username + "'s profile");
-            row.addEventListener("click", () => openFriendProfile(member.profile, null));
-            row.addEventListener("keydown", event => {
-                if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    openFriendProfile(member.profile, null);
-                }
-            });
-            const time = document.createElement("strong");
-            time.className = "leaderboard-time";
-            time.textContent = `${formatStudyDuration(member.stats.totalSeconds)} total`;
-            time.title = `${member.stats.completedSessions} completed sessions · ${member.stats.studyDays} study days`;
-            row.append(left, time);
-            list.append(row);
-        });
+            entries = await leaderboardLoadPromise;
+        }
+        if (!entries || auth.currentUser?.uid !== currentUid) return;
+        const blockedUids = await getBlockedMemberUids(currentUid);
+        if (auth.currentUser?.uid !== currentUid) return;
+        const ranked = entries
+            .filter(member => !blockedUids.has(member.uid))
+            .filter(member => member.uid !== currentUid || (leaderboardVisibilityEnabled && !accountPrivateEnabled))
+            .slice(0, 10)
+            .map(member => member.uid === currentUid && member.username === "Community Member" && currentProfile?.username
+                ? { ...member, username: currentProfile.username }
+                : member);
+        renderLeaderboardRows(list, ranked, currentUid);
     } catch (error) {
         console.error("Could not load leaderboard:", error);
         list.textContent = `Could not load leaderboard (${error.code || "error"}).`;
     }
 }
 
+function renderLeaderboardRows(list, ranked, currentUid) {
+    list.replaceChildren();
+    if (!ranked.length) {
+        const empty = document.createElement("p");
+        empty.className = "community-loading";
+        empty.textContent = "No members are currently visible on the leaderboard.";
+        list.append(empty);
+        return;
+    }
+    ranked.forEach((member, index) => {
+        const row = document.createElement("div");
+        row.className = `leaderboard-row${member.uid === currentUid ? " is-current-user" : ""}`;
+        const left = document.createElement("div");
+        left.className = "leaderboard-member";
+        const rank = document.createElement("span");
+        rank.className = `leaderboard-rank rank-${index + 1}`;
+        rank.textContent = String(index + 1).padStart(2, "0");
+        const name = document.createElement("strong");
+        name.textContent = member.username + (member.uid === currentUid ? " (YOU)" : "");
+        if (member.profile.isOwner === true) appendOwnerTag(name, "👑 OWNER");
+        else if (member.profile.isOwnerWife === true) appendOwnerTag(name, "💗 OWNER'S WIFE", "owner-wife-tag");
+        else if (member.profile.isAdmin === true && member.profile.adminRoleName) appendCustomAdminTag(name, member.profile);
+        else if (member.profile.isAdmin === true) appendOwnerTag(name, "🛡️ ADMIN", "admin-tag");
+        left.append(rank, name);
+        if (member.isBanned) {
+            const bannedTag = document.createElement("span");
+            bannedTag.className = "leaderboard-banned-tag";
+            bannedTag.textContent = "BANNED";
+            left.append(bannedTag);
+        }
+        row.classList.toggle("is-banned", member.isBanned);
+        row.tabIndex = 0;
+        row.setAttribute("role", "button");
+        row.setAttribute("aria-label", "View " + member.username + "'s profile");
+        row.addEventListener("click", () => openFriendProfile(member.profile, null));
+        row.addEventListener("keydown", event => {
+            if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                openFriendProfile(member.profile, null);
+            }
+        });
+        const time = document.createElement("strong");
+        time.className = "leaderboard-time";
+        time.textContent = `${formatStudyDuration(member.stats.totalSeconds)} total`;
+        time.title = `${member.stats.completedSessions} completed sessions · ${member.stats.studyDays} study days`;
+        row.append(left, time);
+        list.append(row);
+    });
+}
 
 let leaderboardVisibilityEnabled = true;
 let completedHistoryVisibilityEnabled = true;
@@ -6488,7 +6637,8 @@ async function toggleAccountPrivacy() {
         }));
         accountPrivateEnabled = nextPrivate;
         updateAccountPrivacyButton(nextPrivate);
-        await loadWeeklyLeaderboard(user.uid);
+        invalidateLeaderboardCache();
+        if (isLeaderboardPageOpen()) await loadWeeklyLeaderboard(user.uid);
         appAlert(nextPrivate ? "Your profile is now private." : "Your profile is public again.");
     } catch (error) {
         console.error("Could not update account privacy:", error);
@@ -6576,6 +6726,7 @@ async function toggleLeaderboardVisibility() {
         );
         leaderboardVisibilityEnabled = nextVisibility;
         updateLeaderboardVisibilityButton(nextVisibility);
+        invalidateLeaderboardCache();
         await loadWeeklyLeaderboard(user.uid);
     } catch (error) {
         console.error("Could not update leaderboard visibility:", error);
@@ -8710,7 +8861,7 @@ function fantzawyaWatchOwnPublicStudyProfile(uid) {
                 integrityScore: getAccountIntegrityScore(data)
             };
             renderAccountIntegrity(document.getElementById("profileIntegrityCard"), data);
-            loadStudyStats(uid);
+            queueStudyStatsRefresh(uid);
         },
         error => console.error("Public profile study-time listener failed:", error)
     );
@@ -8724,7 +8875,7 @@ function fantzawyaWatchOwnStudyPenalties(uid) {
     if (!uid) return;
     const penaltiesQuery = query(collection(db, "studyPenalties"), where("uid", "==", uid));
     fantzawyaStudyPenaltyUnsubscribe = onSnapshot(penaltiesQuery, () => {
-        if (auth.currentUser?.uid === uid) loadStudyStats(uid);
+        queueStudyStatsRefresh(uid);
     }, error => {
         console.error("Study penalty listener failed:", error);
     });
@@ -8773,11 +8924,13 @@ onAuthStateChanged(auth, user => {
         supportChatController?.close();
         setHelpNavBadge(0);
         initOwnerNotices(null);
+        initUserWarnings(null);
         fantzawyaWatchOwnStudyPenalties(null);
         fantzawyaWatchOwnPublicStudyProfile(null);
         if (document.getElementById("page-admin")?.classList.contains("active")) showPage("overview");
     } else {
         initOwnerNotices(user.uid);
+        initUserWarnings(user.uid);
         fantzawyaWatchOwnStudyPenalties(user.uid);
         fantzawyaWatchOwnPublicStudyProfile(user.uid);
     }
