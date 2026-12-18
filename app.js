@@ -9090,6 +9090,11 @@ document.getElementById("premiumRefreshBtn")?.addEventListener("click", () => re
 
 onAuthStateChanged(auth, async user => {
     if (authFlowInProgress) return;
+    if (!user) {
+        activeDeviceSessionUnsubscribe?.();
+        activeDeviceSessionUnsubscribe = null;
+        activeDeviceSessionHandled = false;
+    }
     const nextUid = user?.uid || null;
     if (activeAuthUid !== nextUid) {
         stopAuthenticatedSubscriptions();
