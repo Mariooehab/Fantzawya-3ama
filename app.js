@@ -935,8 +935,76 @@ function watchAccountBan(user) {
     }, error => console.error("Account ban listener failed:", error));
 }
 
+
+/* SINGLE ACTIVE DEVICE SESSION — MAIN WEBSITE */
+const ACTIVE_DEVICE_SESSION_KEY = "fantzawya_main_device_session_v1";
+let activeDeviceSessionUnsubscribe = null;
+let activeDeviceSessionHandled = false;
+
+function getMainDeviceSessionId() {
+    try {
+        let id = localStorage.getItem(ACTIVE_DEVICE_SESSION_KEY);
+        if (!id) {
+            id = globalThis.crypto?.randomUUID?.()
+                || ("device_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2));
+            localStorage.setItem(ACTIVE_DEVICE_SESSION_KEY, id);
+        }
+        return id;
+    } catch {
+        return globalThis.crypto?.randomUUID?.()
+            || ("device_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2));
+    }
+}
+
+async function claimMainDeviceSession(user) {
+    if (!user || auth.currentUser?.uid !== user.uid) return false;
+    const sessionRef = doc(db, "activeSessions", user.uid);
+    const sessionId = getMainDeviceSessionId();
+
+    try {
+        await setDoc(sessionRef, { sessionId, updatedAt: serverTimestamp() });
+        if (auth.currentUser?.uid !== user.uid) return false;
+
+        activeDeviceSessionUnsubscribe?.();
+        activeDeviceSessionHandled = false;
+        activeDeviceSessionUnsubscribe = onSnapshot(sessionRef, async snapshot => {
+            if (auth.currentUser?.uid !== user.uid || !snapshot.exists()) return;
+            if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
+            const activeSessionId = snapshot.data()?.sessionId;
+            if (!activeSessionId || activeSessionId === sessionId || activeDeviceSessionHandled) return;
+
+            activeDeviceSessionHandled = true;
+            activeDeviceSessionUnsubscribe?.();
+            activeDeviceSessionUnsubscribe = null;
+            stopAuthenticatedSubscriptions();
+            dashboard.hidden = true;
+            mobileNav.hidden = true;
+            authContainer.hidden = true;
+
+            try { await signOut(auth); }
+            catch (error) { console.error("Could not end the previous device session:", error); }
+
+            await showAppPopup(
+                "تم تسجيل الدخول من جهاز آخر، وتم تسجيل خروجك من هذا الجهاز.",
+                { error: true, title: "تم تسجيل الخروج", okLabel: "حسناً" }
+            );
+            authContainer.hidden = false;
+            activeDeviceSessionHandled = false;
+        }, error => console.error("Active device session listener failed:", error));
+
+        return true;
+    } catch (error) {
+        console.error("Could not activate this device session:", error);
+        showMessage("تعذر تأكيد جلسة تسجيل الدخول. راجع اتصالك بالإنترنت وحاول مرة أخرى.", true);
+        return false;
+    }
+}
+
 async function loadDashboard(user, fallbackUsername = "") {
     if (!user || auth.currentUser?.uid !== user.uid) return false;
+
+    // Claim this device before reading any private account or dashboard data.
+    if (!await claimMainDeviceSession(user)) return false;
 
     // Check the account restriction before loading any private dashboard data.
     try {
