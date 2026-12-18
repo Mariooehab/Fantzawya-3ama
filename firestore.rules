@@ -188,6 +188,21 @@ service cloud.firestore {
     allow create, update, delete: if false;
   }
 
+  // One active main-website session per account. A device can access only its own session record.
+  match /activeSessions/{userId} {
+    allow get: if signedIn() && request.auth.uid == userId;
+    allow list: if false;
+    allow create, update: if signedIn()
+      && request.auth.uid == userId
+      && request.resource.data.keys().hasOnly(['sessionId', 'updatedAt'])
+      && request.resource.data.keys().hasAll(['sessionId', 'updatedAt'])
+      && request.resource.data.sessionId is string
+      && request.resource.data.sessionId.size() >= 20
+      && request.resource.data.sessionId.size() <= 100
+      && request.resource.data.updatedAt == request.time;
+    allow delete: if false;
+  }
+
   match /users/{userId} {
 
       allow create: if owner(userId)
