@@ -188,21 +188,6 @@ service cloud.firestore {
     allow create, update, delete: if false;
   }
 
-  // One active main-website session per account. A device can access only its own session record.
-  match /activeSessions/{userId} {
-    allow get: if signedIn() && request.auth.uid == userId;
-    allow list: if false;
-    allow create, update: if signedIn()
-      && request.auth.uid == userId
-      && request.resource.data.keys().hasOnly(['sessionId', 'updatedAt'])
-      && request.resource.data.keys().hasAll(['sessionId', 'updatedAt'])
-      && request.resource.data.sessionId is string
-      && request.resource.data.sessionId.size() >= 20
-      && request.resource.data.sessionId.size() <= 100
-      && request.resource.data.updatedAt == request.time;
-    allow delete: if false;
-  }
-
   match /users/{userId} {
 
       allow create: if owner(userId)
@@ -1825,6 +1810,52 @@ service cloud.firestore {
 
     // MEMBER WARNINGS: staff send them (optionally tied to one of the member's study sessions);
     // only the recipient (and staff) can read one, and the recipient can only mark it as read.
+    // One active device per account: the last device that logs in owns the doc.
+    // Member feedback: any signed-in member can send it, only admins can read/manage it.
+    match /feedback/{feedbackId} {
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'category', 'rating', 'message', 'status', 'createdAt'])
+        && request.resource.data.keys().hasAll(['uid', 'category', 'message', 'status', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.category in ['idea', 'bug', 'praise', 'other', 'rating']
+        && request.resource.data.message is string
+        && (request.resource.data.message.size() >= 5
+          || (request.resource.data.category == 'rating' && request.resource.data.message.size() == 0))
+        && (request.resource.data.category != 'rating' || 'rating' in request.resource.data)
+        && request.resource.data.message.size() <= 1000
+        && (!('rating' in request.resource.data)
+          || (request.resource.data.rating is int
+            && request.resource.data.rating >= 1
+            && request.resource.data.rating <= 5))
+        && request.resource.data.status == 'new'
+        && request.resource.data.createdAt == request.time;
+
+      allow read: if isFantzawyaAdmin();
+
+      allow update: if isFantzawyaAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reviewedBy', 'reviewedAt'])
+        && request.resource.data.status in ['new', 'reviewed']
+        && request.resource.data.reviewedBy == request.auth.uid
+        && request.resource.data.reviewedAt == request.time;
+
+      allow delete: if isFantzawyaAdmin();
+    }
+
+    match /activeSessions/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['deviceId', 'deviceLabel', 'claimedAt'])
+        && request.resource.data.keys().hasAll(['deviceId', 'deviceLabel', 'claimedAt'])
+        && request.resource.data.deviceId is string
+        && request.resource.data.deviceId.size() >= 8
+        && request.resource.data.deviceId.size() <= 64
+        && request.resource.data.deviceLabel is string
+        && request.resource.data.deviceLabel.size() <= 80
+        && request.resource.data.claimedAt == request.time;
+      allow delete: if false;
+    }
+
     match /userWarnings/{warningId} {
       allow create: if isFantzawyaAdmin()
         && request.resource.data.keys().hasOnly(['recipientUid', 'recipientUsername', 'category', 'reason', 'sessionId', 'sessionSummary', 'senderUid', 'senderName', 'createdAt', 'read'])

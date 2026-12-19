@@ -30,6 +30,7 @@ import {
     reauthenticateWithCredential,
     updateEmail,
     updatePassword,
+    sendPasswordResetEmail,
     getIdToken,
     getIdTokenResult
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
@@ -55,6 +56,7 @@ import {
     Timestamp
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 import { createSupportChat } from "./support-chat.js?v=20261216";
+import { getOrCreateDeviceId, describeDevice, buildClaimDoc, sessionVerdict } from "./single-session-utils.js?v=20261219";
 import { describeSession, pickNextWarning, warningCategoryTitle } from "./warnings-utils.js?v=20261218";
 
 
@@ -799,10 +801,15 @@ registerForm.addEventListener("submit", async event => {
         showMessage("Choose Muslim or Christian before creating your account.", true);
         return;
     }
+    if (password.length < 8 || password.length > 128 || !/[A-Za-z\u0600-\u06FF]/.test(password) || !/[0-9]/.test(password)) {
+        showMessage("Password must be 8-128 characters and include at least one letter and one number.", true);
+        return;
+    }
 
     authFlowInProgress = true;
     button.disabled = true;
     button.textContent = "CREATING ACCOUNT...";
+    pendingSessionClaim = true;
 
     try {
         let result;
@@ -849,7 +856,7 @@ registerForm.addEventListener("submit", async event => {
         const errors = {
             "auth/email-already-in-use": "Firebase Authentication already has this email. Try LOGIN or use Forgot Password.",
             "auth/invalid-email": "Invalid email address.",
-            "auth/weak-password": "Password must be at least 6 characters.",
+            "auth/weak-password": "Password must be 8-128 characters and include at least one letter and one number.",
             "auth/network-request-failed": "Check your internet connection.",
             "auth/operation-not-allowed": "Email/Password sign-in is disabled. Enable it in Firebase Console → Authentication → Sign-in method.",
             "auth/too-many-requests": "Too many attempts. Wait a little and try again.",
@@ -866,8 +873,18 @@ registerForm.addEventListener("submit", async event => {
 
 
 /* LOGIN */
+// Friendly client-side cooldown after repeated failures. The real brute-force
+// protection is Firebase Authentication's own throttling (auth/too-many-requests).
+const LOGIN_MAX_FAILURES = 5;
+const LOGIN_LOCK_MS = 60 * 1000;
+let loginFailureCount = 0;
+let loginLockedUntil = 0;
 loginForm.addEventListener("submit", async event => {
     event.preventDefault();
+    if (Date.now() < loginLockedUntil) {
+        showMessage("Too many failed attempts. Try again in " + Math.ceil((loginLockedUntil - Date.now()) / 1000) + " seconds.", true);
+        return;
+    }
 
     const email = document.getElementById("loginEmail").value.trim();
     const password = document.getElementById("loginPassword").value;
@@ -876,11 +893,20 @@ loginForm.addEventListener("submit", async event => {
     authFlowInProgress = true;
     button.disabled = true;
     button.textContent = "LOGGING IN...";
+    pendingSessionClaim = true;
 
     try {
         const result = await signInWithEmailAndPassword(auth, email, password);
+        loginFailureCount = 0;
         await loadDashboard(result.user);
     } catch (error) {
+        if (["auth/invalid-credential", "auth/user-not-found", "auth/wrong-password"].includes(error.code)) {
+            loginFailureCount += 1;
+            if (loginFailureCount >= LOGIN_MAX_FAILURES) {
+                loginFailureCount = 0;
+                loginLockedUntil = Date.now() + LOGIN_LOCK_MS;
+            }
+        }
         if (String(error.code || "").startsWith("auth/")) {
             console.error("Firebase Authentication sign-in failed:", { code: error.code, message: error.message, error });
             showMessage(
@@ -888,7 +914,9 @@ loginForm.addEventListener("submit", async event => {
                     ? "Incorrect email or password. Firebase Authentication rejected these credentials."
                     : error.code === "auth/operation-not-allowed"
                         ? "Enable Email/Password in Firebase Console → Authentication → Sign-in method."
-                        : error.message,
+                        : error.code === "auth/too-many-requests"
+                            ? "Too many attempts. Wait a little and try again."
+                            : "Could not sign in. Check your connection and try again.",
                 true
             );
         } else {
@@ -901,12 +929,240 @@ loginForm.addEventListener("submit", async event => {
             );
         }
     } finally {
+        pendingSessionClaim = false;
         authFlowInProgress = false;
         button.disabled = false;
         button.textContent = "LOGIN";
     }
 });
 
+
+/* FORGOT PASSWORD: Firebase emails a one-time reset link (the link and its expiry are managed by Firebase). */
+const forgotPasswordBtn = document.getElementById("forgotPasswordBtn");
+let forgotPasswordLockedUntil = 0;
+forgotPasswordBtn?.addEventListener("click", async () => {
+    const emailInput = document.getElementById("loginEmail");
+    const email = emailInput.value.trim().toLowerCase();
+    if (!email || !emailInput.checkValidity()) {
+        showMessage("Type your email in the Email field first, then press Forgot password.", true);
+        emailInput.focus();
+        return;
+    }
+    if (Date.now() < forgotPasswordLockedUntil) {
+        showMessage("Please wait a moment before requesting another reset email.", true);
+        return;
+    }
+    forgotPasswordLockedUntil = Date.now() + 60 * 1000;
+    forgotPasswordBtn.disabled = true;
+    try {
+        await sendPasswordResetEmail(auth, email);
+        showMessage("If this email has an account, a password reset link was sent. Check your inbox and spam folder.");
+    } catch (error) {
+        console.error("Password reset request failed:", error?.code || error);
+        if (error?.code === "auth/invalid-email") showMessage("Invalid email address.", true);
+        else if (error?.code === "auth/too-many-requests") showMessage("Too many attempts. Wait a little and try again.", true);
+        else if (error?.code === "auth/network-request-failed") showMessage("Check your internet connection.", true);
+        else showMessage("If this email has an account, a password reset link was sent. Check your inbox and spam folder.");
+    } finally {
+        setTimeout(() => { forgotPasswordBtn.disabled = false; }, 60 * 1000);
+    }
+});
+
+/* MEMBER FEEDBACK: sent to the admin team (readable by admins only). */
+const feedbackForm = document.getElementById("feedbackForm");
+let feedbackLockedUntil = 0;
+feedbackForm?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const user = auth.currentUser;
+    const status = document.getElementById("feedbackStatus");
+    const button = document.getElementById("feedbackSendBtn");
+    const messageInput = document.getElementById("feedbackMessage");
+    const message = messageInput.value.trim();
+    const category = document.getElementById("feedbackCategory").value;
+    const rating = Number(document.getElementById("feedbackRating").value) || null;
+    const show = (text, error = false) => setInlineStatus("feedbackStatus", text, error);
+    if (!user) return show("Please log in first.", true);
+    if (message.length < 5 || message.length > 1000) return show("Write between 5 and 1000 characters.", true);
+    if (!["idea", "bug", "praise", "other"].includes(category)) return show("Choose a valid type.", true);
+    if (Date.now() < feedbackLockedUntil) return show("Please wait a minute before sending another message.", true);
+    button.disabled = true;
+    try {
+        await addDoc(collection(db, "feedback"), {
+            uid: user.uid,
+            category,
+            ...(rating ? { rating } : {}),
+            message,
+            status: "new",
+            createdAt: serverTimestamp()
+        });
+        feedbackLockedUntil = Date.now() + 60 * 1000;
+        feedbackForm.reset();
+        show("Thank you! Your feedback was sent to the team.");
+    } catch (error) {
+        console.error("Could not send feedback:", error?.code || error);
+        show(error?.code === "permission-denied"
+            ? "Could not send feedback right now. Please try again later."
+            : "Could not send feedback. Check your connection and try again.", true);
+    } finally {
+        button.disabled = false;
+    }
+});
+
+/* RATING PROMPT: asks members "Do you like the website?" with empty stars; a tap sends the rating to the team. */
+const RATING_PROMPT_DELAY_MS = 45 * 1000;
+const RATING_PROMPT_RETRY_DAYS = 7;
+let ratingPromptTimer = null;
+let ratingPromptUid = null;
+function ratingPromptKey(uid) { return "fantzawyaRatingPrompt:" + uid; }
+function readRatingPromptState(uid) {
+    try { return JSON.parse(localStorage.getItem(ratingPromptKey(uid)) || "null"); } catch { return null; }
+}
+function writeRatingPromptState(uid, state) {
+    try { localStorage.setItem(ratingPromptKey(uid), JSON.stringify({ state, at: Date.now() })); } catch { /* storage blocked */ }
+}
+function scheduleRatingPrompt(user) {
+    if (ratingPromptUid === user.uid) return;
+    ratingPromptUid = user.uid;
+    clearTimeout(ratingPromptTimer);
+    const saved = readRatingPromptState(user.uid);
+    if (saved?.state === "done") return;
+    if (saved?.state === "later" && Date.now() - (saved.at || 0) < RATING_PROMPT_RETRY_DAYS * 86400000) return;
+    const attempt = () => {
+        if (auth.currentUser?.uid !== user.uid) return;
+        const busy = document.fullscreenElement || document.webkitFullscreenElement
+            || [...document.querySelectorAll(".app-message-modal, .whatsapp-channel-modal, .user-warning-modal")].some(el => !el.hidden);
+        if (busy || dashboard.hidden) { ratingPromptTimer = setTimeout(attempt, 60 * 1000); return; }
+        showRatingPrompt(user);
+    };
+    ratingPromptTimer = setTimeout(attempt, RATING_PROMPT_DELAY_MS);
+}
+function showRatingPrompt(user) {
+    if (document.getElementById("ratingPromptModal")) return;
+    const overlay = document.createElement("div");
+    overlay.id = "ratingPromptModal";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-labelledby", "ratingPromptTitle");
+    overlay.style.cssText = "position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;padding:16px;background:rgba(0,0,0,.6)";
+    const card = document.createElement("div");
+    card.style.cssText = "width:min(92vw,380px);padding:28px 24px;border-radius:20px;text-align:center;background:#12151d;color:#fff;border:1px solid rgba(34,211,238,.35);box-shadow:0 20px 60px rgba(0,0,0,.5)";
+    const title = document.createElement("h3");
+    title.id = "ratingPromptTitle";
+    title.textContent = "Do you like the website?";
+    title.style.cssText = "margin:0 0 6px;font-size:1.3rem";
+    const text = document.createElement("p");
+    text.textContent = "Rate your experience. It takes one tap and goes straight to the team.";
+    text.style.cssText = "margin:0 0 18px;opacity:.75;font-size:.95rem";
+    const row = document.createElement("div");
+    row.style.cssText = "display:flex;justify-content:center;gap:6px;margin-bottom:16px";
+    const status = document.createElement("p");
+    status.style.cssText = "min-height:1.2em;margin:0 0 10px;font-size:.9rem;color:#22d3ee";
+    const later = document.createElement("button");
+    later.type = "button";
+    later.textContent = "Maybe later";
+    later.style.cssText = "background:none;border:0;color:inherit;opacity:.65;text-decoration:underline;cursor:pointer;font:inherit;font-size:.9rem";
+    const stars = [];
+    const paint = count => stars.forEach((star, index) => { star.textContent = index < count ? "★" : "☆"; star.style.color = index < count ? "#facc15" : "#9ca3af"; });
+    let sending = false;
+    const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey); };
+    const onKey = event => { if (event.key === "Escape" && !sending) { writeRatingPromptState(user.uid, "later"); close(); } };
+    for (let value = 1; value <= 5; value += 1) {
+        const star = document.createElement("button");
+        star.type = "button";
+        star.textContent = "☆";
+        star.setAttribute("aria-label", value + (value === 1 ? " star" : " stars"));
+        star.style.cssText = "background:none;border:0;cursor:pointer;font-size:2.4rem;line-height:1;padding:2px;color:#9ca3af";
+        star.addEventListener("mouseenter", () => { if (!sending) paint(value); });
+        star.addEventListener("focus", () => { if (!sending) paint(value); });
+        star.addEventListener("click", async () => {
+            if (sending) return;
+            sending = true;
+            paint(value);
+            stars.forEach(item => { item.disabled = true; });
+            later.disabled = true;
+            try {
+                await addDoc(collection(db, "feedback"), {
+                    uid: user.uid, category: "rating", rating: value, message: "", status: "new", createdAt: serverTimestamp()
+                });
+                writeRatingPromptState(user.uid, "done");
+                status.textContent = "Thank you for rating us!";
+                setTimeout(close, 1600);
+            } catch (error) {
+                console.error("Could not send rating:", error?.code || error);
+                sending = false;
+                stars.forEach(item => { item.disabled = false; });
+                later.disabled = false;
+                status.style.color = "#ff6b81";
+                status.textContent = "Could not send your rating. Try again later.";
+            }
+        });
+        stars.push(star);
+        row.append(star);
+    }
+    row.addEventListener("mouseleave", () => { if (!sending) paint(0); });
+    later.addEventListener("click", () => { if (sending) return; writeRatingPromptState(user.uid, "later"); close(); });
+    card.append(title, text, row, status, later);
+    overlay.append(card);
+    document.addEventListener("keydown", onKey);
+    document.body.append(overlay);
+    stars[0].focus({ preventScroll: true });
+    paint(0);
+}
+
+/* SINGLE ACTIVE SESSION: only the device that logged in last stays signed in. */
+let pendingSessionClaim = false;
+let singleSessionUnsubscribe = null;
+let singleSessionUid = null;
+let singleSessionKicking = false;
+function stopSingleSession() {
+    singleSessionUnsubscribe?.();
+    singleSessionUnsubscribe = null;
+    singleSessionUid = null;
+}
+async function initSingleSession(user) {
+    if (!user) { stopSingleSession(); return; }
+    if (singleSessionUid === user.uid && singleSessionUnsubscribe) return;
+    stopSingleSession();
+    singleSessionUid = user.uid;
+    const ref = doc(db, "activeSessions", user.uid);
+    const deviceId = getOrCreateDeviceId();
+    const deviceLabel = describeDevice(navigator.userAgent, Boolean(window.Capacitor?.isNativePlatform?.()));
+    const claim = () => setDoc(ref, buildClaimDoc(deviceId, deviceLabel, serverTimestamp()));
+    const explicitLogin = pendingSessionClaim;
+    pendingSessionClaim = false;
+    if (explicitLogin) {
+        try {
+            const previous = (await getDoc(ref)).data();
+            await claim();
+            if (previous?.deviceId && previous.deviceId !== deviceId) {
+                showAppPopup("We signed you out on your other device (" + (previous.deviceLabel || "another place") + ") because you logged in here. Only one device can use an account at a time.", { title: "OTHER DEVICE SIGNED OUT" });
+            }
+        } catch (error) { console.error("Could not claim the active session:", error); }
+    }
+    if (auth.currentUser?.uid !== user.uid || singleSessionUid !== user.uid) return;
+    singleSessionUnsubscribe = onSnapshot(ref, async snapshot => {
+        if (snapshot.metadata.hasPendingWrites || auth.currentUser?.uid !== user.uid) return;
+        const verdict = sessionVerdict(snapshot.exists() ? snapshot.data() : null, deviceId);
+        if (verdict === "claim") { claim().catch(error => console.error("Could not claim the active session:", error)); return; }
+        if (verdict !== "kick" || singleSessionKicking) return;
+        singleSessionKicking = true;
+        const other = snapshot.data()?.deviceLabel;
+        stopSingleSession();
+        // Make sure no other popup can cover the message.
+        const channelPrompt = document.getElementById("whatsappChannelModal");
+        if (channelPrompt) { channelPrompt.hidden = true; channelPrompt.setAttribute("aria-hidden", "true"); }
+        dashboard.hidden = true;
+        mobileNav.hidden = true;
+        authContainer.hidden = true;
+        try { await signOut(auth); } catch (error) { console.error("Could not sign out replaced session:", error); }
+        await showAppPopup(
+            "Your account was logged in from another place" + (other ? " (" + other + ")" : "") + ", so we signed you out here.\n\nIf this wasn't you, change your password.",
+            { error: true, title: "LOGGED IN ELSEWHERE", okLabel: "OK" }
+        );
+        singleSessionKicking = false;
+        authContainer.hidden = false;
+    }, error => console.error("Active session listener failed:", error));
+}
 
 /* DASHBOARD */
 let accountBanUnsubscribe = null;
@@ -935,76 +1191,8 @@ function watchAccountBan(user) {
     }, error => console.error("Account ban listener failed:", error));
 }
 
-
-/* SINGLE ACTIVE DEVICE SESSION — MAIN WEBSITE */
-const ACTIVE_DEVICE_SESSION_KEY = "fantzawya_main_device_session_v1";
-let activeDeviceSessionUnsubscribe = null;
-let activeDeviceSessionHandled = false;
-
-function getMainDeviceSessionId() {
-    try {
-        let id = localStorage.getItem(ACTIVE_DEVICE_SESSION_KEY);
-        if (!id) {
-            id = globalThis.crypto?.randomUUID?.()
-                || ("device_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2));
-            localStorage.setItem(ACTIVE_DEVICE_SESSION_KEY, id);
-        }
-        return id;
-    } catch {
-        return globalThis.crypto?.randomUUID?.()
-            || ("device_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2));
-    }
-}
-
-async function claimMainDeviceSession(user) {
-    if (!user || auth.currentUser?.uid !== user.uid) return false;
-    const sessionRef = doc(db, "activeSessions", user.uid);
-    const sessionId = getMainDeviceSessionId();
-
-    try {
-        await setDoc(sessionRef, { sessionId, updatedAt: serverTimestamp() });
-        if (auth.currentUser?.uid !== user.uid) return false;
-
-        activeDeviceSessionUnsubscribe?.();
-        activeDeviceSessionHandled = false;
-        activeDeviceSessionUnsubscribe = onSnapshot(sessionRef, async snapshot => {
-            if (auth.currentUser?.uid !== user.uid || !snapshot.exists()) return;
-            if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
-            const activeSessionId = snapshot.data()?.sessionId;
-            if (!activeSessionId || activeSessionId === sessionId || activeDeviceSessionHandled) return;
-
-            activeDeviceSessionHandled = true;
-            activeDeviceSessionUnsubscribe?.();
-            activeDeviceSessionUnsubscribe = null;
-            stopAuthenticatedSubscriptions();
-            dashboard.hidden = true;
-            mobileNav.hidden = true;
-            authContainer.hidden = true;
-
-            try { await signOut(auth); }
-            catch (error) { console.error("Could not end the previous device session:", error); }
-
-            await showAppPopup(
-                "تم تسجيل الدخول من جهاز آخر، وتم تسجيل خروجك من هذا الجهاز.",
-                { error: true, title: "تم تسجيل الخروج", okLabel: "حسناً" }
-            );
-            authContainer.hidden = false;
-            activeDeviceSessionHandled = false;
-        }, error => console.error("Active device session listener failed:", error));
-
-        return true;
-    } catch (error) {
-        console.error("Could not activate this device session:", error);
-        showMessage("تعذر تأكيد جلسة تسجيل الدخول. راجع اتصالك بالإنترنت وحاول مرة أخرى.", true);
-        return false;
-    }
-}
-
 async function loadDashboard(user, fallbackUsername = "") {
     if (!user || auth.currentUser?.uid !== user.uid) return false;
-
-    // Claim this device before reading any private account or dashboard data.
-    if (!await claimMainDeviceSession(user)) return false;
 
     // Check the account restriction before loading any private dashboard data.
     try {
@@ -1184,6 +1372,8 @@ async function loadDashboard(user, fallbackUsername = "") {
     mobileNav.hidden = false;
     dashboardLoadedUid = user.uid;
     watchAccountBan(user);
+    initSingleSession(user);
+    scheduleRatingPrompt(user);
     showPage(location.hash.replace("#", "") || "overview");
     const runForCurrentUser = (name, task) => runDashboardFeature(name, async () => {
         if (auth.currentUser?.uid === user.uid) return task();
@@ -2904,8 +3094,8 @@ if (changePasswordBtn) changePasswordBtn.addEventListener("click", async () => {
         setInlineStatus("passwordStatus", "Complete all password fields.", true);
         return;
     }
-    if (newPassword.length < 6) {
-        setInlineStatus("passwordStatus", "New password must be at least 6 characters.", true);
+    if (newPassword.length < 8 || newPassword.length > 128 || !/[A-Za-z\u0600-\u06FF]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+        setInlineStatus("passwordStatus", "New password must be 8-128 characters with at least one letter and one number.", true);
         return;
     }
     if (newPassword !== confirmPassword) {
@@ -8817,6 +9007,68 @@ async function fantzawyaOpenAdminPanel() {
         activitySection.append(activityList);
         content.append(activitySection);
 
+        // Member feedback: loaded only when the team presses the button (keeps Firestore reads low).
+        const feedbackSection = fantzawyaAdminElement("section", "fantz-admin-section is-wide");
+        const feedbackHeading = fantzawyaAdminElement("h3", "", "💬 Member Feedback");
+        const feedbackDescription = fantzawyaAdminElement("p", "fantz-admin-description", "Ideas, bug reports and comments sent by members. Showing the latest 30.");
+        const feedbackLoadButton = fantzawyaAdminElement("button", "fantz-admin-action", "LOAD FEEDBACK");
+        feedbackLoadButton.type = "button";
+        const feedbackList = fantzawyaAdminElement("div", "fantz-admin-list");
+        const feedbackLabels = { idea: "💡 Idea", bug: "🐞 Bug", praise: "❤️ Praise", other: "💬 Other", rating: "⭐ Rating" };
+        const renderFeedback = snapshot => {
+            feedbackList.replaceChildren();
+            if (!snapshot.size) { feedbackList.append(fantzawyaAdminElement("p", "fantz-admin-empty", "No feedback yet.")); return; }
+            snapshot.docs.forEach(item => {
+                const data = item.data();
+                const row = fantzawyaAdminElement("div", "fantz-admin-row");
+                const details = fantzawyaAdminElement("div", "fantz-admin-row-details");
+                const sender = profileByUid.get(data.uid)?.username || "Member";
+                const when = typeof data.createdAt?.toDate === "function" ? data.createdAt.toDate().toLocaleString() : "";
+                const stars = Number.isInteger(data.rating) ? " · " + "★".repeat(data.rating) : "";
+                details.append(
+                    fantzawyaAdminElement("strong", "", sender + " · " + (feedbackLabels[data.category] || "Feedback") + stars + (data.status === "reviewed" ? " · ✔ reviewed" : " · NEW")),
+                    fantzawyaAdminElement("small", "", String(data.message || (data.category === "rating" ? "(star rating only)" : "")) + (when ? " · " + when : ""))
+                );
+                const actions = fantzawyaAdminElement("div", "fantz-admin-row-actions");
+                const reviewButton = fantzawyaAdminElement("button", "fantz-admin-action", data.status === "reviewed" ? "MARK NEW" : "MARK REVIEWED");
+                reviewButton.type = "button";
+                reviewButton.addEventListener("click", async () => {
+                    reviewButton.disabled = true;
+                    try {
+                        await updateDoc(doc(db, "feedback", item.id), {
+                            status: data.status === "reviewed" ? "new" : "reviewed",
+                            reviewedBy: auth.currentUser.uid,
+                            reviewedAt: serverTimestamp()
+                        });
+                        feedbackLoadButton.click();
+                    } catch (error) { console.error("Could not update feedback:", error); reviewButton.disabled = false; }
+                });
+                const deleteButton = fantzawyaAdminElement("button", "fantz-admin-action is-danger", "DELETE");
+                deleteButton.type = "button";
+                deleteButton.addEventListener("click", async () => {
+                    if (!await showAppPopup("Delete this feedback?", { confirm: true, title: "DELETE FEEDBACK", okLabel: "Delete" })) return;
+                    deleteButton.disabled = true;
+                    try { await deleteDoc(doc(db, "feedback", item.id)); row.remove(); }
+                    catch (error) { console.error("Could not delete feedback:", error); deleteButton.disabled = false; }
+                });
+                actions.append(reviewButton, deleteButton);
+                row.append(details, actions);
+                feedbackList.append(row);
+            });
+        };
+        feedbackLoadButton.addEventListener("click", async () => {
+            feedbackLoadButton.disabled = true;
+            try {
+                renderFeedback(await getDocs(query(collection(db, "feedback"), orderBy("createdAt", "desc"), limit(30))));
+                feedbackLoadButton.textContent = "REFRESH";
+            } catch (error) {
+                console.error("Could not load feedback:", error);
+                feedbackList.replaceChildren(fantzawyaAdminElement("p", "fantz-admin-empty", "Could not load feedback. Publish the latest Firestore rules."));
+            } finally { feedbackLoadButton.disabled = false; }
+        });
+        feedbackSection.append(feedbackHeading, feedbackDescription, feedbackLoadButton, feedbackList);
+        content.append(feedbackSection);
+
         const recentSection = fantzawyaAdminElement("section", "fantz-admin-section is-wide");
         recentSection.append(fantzawyaAdminElement("h3", "", "📋 Recent Study Deductions"));
         const recentList = fantzawyaAdminElement("div", "fantz-admin-list");
@@ -8993,6 +9245,10 @@ onAuthStateChanged(auth, user => {
         setHelpNavBadge(0);
         initOwnerNotices(null);
         initUserWarnings(null);
+        initSingleSession(null);
+        clearTimeout(ratingPromptTimer);
+        ratingPromptUid = null;
+        document.getElementById("ratingPromptModal")?.remove();
         fantzawyaWatchOwnStudyPenalties(null);
         fantzawyaWatchOwnPublicStudyProfile(null);
         if (document.getElementById("page-admin")?.classList.contains("active")) showPage("overview");
@@ -9090,11 +9346,6 @@ document.getElementById("premiumRefreshBtn")?.addEventListener("click", () => re
 
 onAuthStateChanged(auth, async user => {
     if (authFlowInProgress) return;
-    if (!user) {
-        activeDeviceSessionUnsubscribe?.();
-        activeDeviceSessionUnsubscribe = null;
-        activeDeviceSessionHandled = false;
-    }
     const nextUid = user?.uid || null;
     if (activeAuthUid !== nextUid) {
         stopAuthenticatedSubscriptions();

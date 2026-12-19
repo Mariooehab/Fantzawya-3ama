@@ -350,6 +350,7 @@
                     required="" type="password" />
 
                 <button class="submit-btn" type="submit">LOGIN</button>
+                <button id="forgotPasswordBtn" type="button" style="display:block;margin:12px auto 0;background:none;border:0;color:inherit;opacity:.8;text-decoration:underline;cursor:pointer;font:inherit;font-size:.9rem">Forgot password?</button>
             </form>
 
             <form hidden="" id="registerForm">
@@ -362,7 +363,7 @@
                     type="email" />
 
                 <label for="registerPassword">Password</label>
-                <input autocomplete="new-password" id="registerPassword" minlength="6"
+                <input autocomplete="new-password" id="registerPassword" minlength="8" maxlength="128"
                     placeholder="Create a password" required="" type="password" />
 
                 <label for="registerReligion">Religion</label>
@@ -1919,6 +1920,34 @@
                         </div>
                     </div>
 
+                                    <section class="feedback-box" id="feedbackBox" aria-labelledby="feedbackTitle" style="margin-top:28px;padding-top:20px;border-top:1px solid rgba(127,127,127,.25)">
+                        <span class="section-kicker">FEEDBACK</span>
+                        <h3 id="feedbackTitle">Share your feedback</h3>
+                        <p class="community-description">Got an idea, found a bug, or want to tell us what you like? Send it straight to the Fantzawya team.</p>
+                        <form id="feedbackForm" autocomplete="off">
+                            <label for="feedbackCategory">Type</label>
+                            <select id="feedbackCategory">
+                                <option value="idea">💡 Idea / suggestion</option>
+                                <option value="bug">🐞 Bug / problem</option>
+                                <option value="praise">❤️ Something I like</option>
+                                <option value="other">💬 Other</option>
+                            </select>
+                            <label for="feedbackRating">Rating (optional)</label>
+                            <select id="feedbackRating">
+                                <option value="">No rating</option>
+                                <option value="5">★★★★★ 5</option>
+                                <option value="4">★★★★ 4</option>
+                                <option value="3">★★★ 3</option>
+                                <option value="2">★★ 2</option>
+                                <option value="1">★ 1</option>
+                            </select>
+                            <label for="feedbackMessage">Your message</label>
+                            <textarea id="feedbackMessage" rows="4" minlength="5" maxlength="1000" placeholder="Tell us what's on your mind…" required></textarea>
+                            <button class="community-action-btn" id="feedbackSendBtn" type="submit">SEND FEEDBACK</button>
+                            <p class="inline-status" id="feedbackStatus" role="status"></p>
+                        </form>
+                    </section>
+
                 </section>
             </section>
 
@@ -2147,7 +2176,7 @@
     <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2c37cbacb5be4153b111312a178376fe"}'></script>
     <!-- End Cloudflare Web Analytics -->
 
-    <script src="app.js?v=20261219-fewer-reads" type="module"></script>
+    <script src="app.js?v=20261219-rating" type="module"></script>
 
 
 <script>

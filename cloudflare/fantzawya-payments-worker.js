@@ -141,10 +141,26 @@ async function listExemptions(env) {
     ORDER BY granted_at DESC LIMIT 500`).bind(new Date().toISOString()).all();
   return json({ exemptions: result.results || [] });
 }
+// Best-effort rate limit per client IP (kept in memory of each Worker instance).
+// For a hard limit also add a Cloudflare Rate Limiting rule in the dashboard.
+const RATE_LIMIT_MAX = 60;
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const rateBuckets = new Map();
+function isRateLimited(request) {
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const now = Date.now();
+  if (rateBuckets.size > 5000) for (const [key, bucket] of rateBuckets) if (bucket.resetAt <= now) rateBuckets.delete(key);
+  let bucket = rateBuckets.get(ip);
+  if (!bucket || bucket.resetAt <= now) { bucket = { count: 0, resetAt: now + RATE_LIMIT_WINDOW_MS }; rateBuckets.set(ip, bucket); }
+  bucket.count += 1;
+  return bucket.count > RATE_LIMIT_MAX ? Math.ceil((bucket.resetAt - now) / 1000) : 0;
+}
 export default {
   async fetch(request, env) {
     const headers = corsHeaders(request);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
+    const retryAfter = isRateLimited(request);
+    if (retryAfter) return json({ error: "Too many requests. Try again shortly." }, 429, { ...headers, "Retry-After": String(retryAfter) });
     try {
       const path = new URL(request.url).pathname;
       let response;
