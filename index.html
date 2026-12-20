@@ -376,6 +376,23 @@
                 <button class="submit-btn" type="submit">CREATE ACCOUNT</button>
             </form>
 
+            <!-- PASSWORD RESET PAGE: opened only from the emailed reset link (?mode=resetPassword&oobCode=...) -->
+            <form hidden id="resetPasswordForm" autocomplete="off">
+                <h2 style="margin:0 0 6px;font-size:1.25rem">Reset your password</h2>
+                <p id="resetPasswordIntro" style="margin:0 0 14px;opacity:.75;font-size:.92rem">Checking your reset link…</p>
+
+                <label for="resetNewPassword">New password</label>
+                <input autocomplete="new-password" id="resetNewPassword" maxlength="128" minlength="8"
+                    placeholder="At least 8 characters, a letter and a number" required="" type="password" />
+
+                <label for="resetConfirmPassword">Confirm new password</label>
+                <input autocomplete="new-password" id="resetConfirmPassword" maxlength="128" minlength="8"
+                    placeholder="Type it again" required="" type="password" />
+
+                <button class="submit-btn" id="resetSaveBtn" type="submit">SAVE NEW PASSWORD</button>
+                <button id="resetBackBtn" type="button" style="display:block;margin:12px auto 0;background:none;border:0;color:inherit;opacity:.8;text-decoration:underline;cursor:pointer;font:inherit;font-size:.9rem">Back to login</button>
+            </form>
+
             <p aria-live="polite" id="message" role="status"></p>
             <p class="footer-text">PRIVATE COMMUNITY • FANTZAWYA 3AMA</p>
             <p class="dev-text">Developed By Marioo</p>
@@ -1511,6 +1528,64 @@
                                     <p id="premiumPaymentMessage" class="premium-payment-message" role="status" aria-live="polite"></p>
                                     <button id="premiumRefreshBtn" type="button" class="btn secondary premium-refresh-btn">Refresh Premium status</button>
                                 </section>-->  
+                                <section class="premium-hub" id="premiumHub" aria-labelledby="premiumHubTitle">
+                                    <div class="premium-hub-head">
+                                        <div>
+                                            <span class="premium-hub-eyebrow">✦ FANTZAWYA PREMIUM</span>
+                                            <h3 id="premiumHubTitle">Premium features</h3>
+                                        </div>
+                                        <span id="premiumStatusBadge" class="premium-hub-badge">NOT ACTIVE</span>
+                                    </div>
+                                    <p id="premiumStatusText" class="premium-hub-text">Contact us on WhatsApp to request Premium and unlock the features below.</p>
+                                    <div class="premium-hub-upgrade" id="premiumUpgradeBox">
+                                        <select id="premiumPlanSelect" aria-label="Premium plan">
+                                            <option value="monthly">1 Month - 19 EGP</option>
+                                            <option value="quarterly">3 Months - 49 EGP</option>
+                                            <option value="yearly">1 Year - 149 EGP</option>
+                                        </select>
+                                        <button id="premiumSubscribeBtn" type="button" class="premium-hub-btn primary">Continue with WhatsApp</button>
+                                    </div>
+                                    <p id="premiumPaymentMessage" class="premium-hub-text" role="status" aria-live="polite"></p>
+                                    <button id="premiumRefreshBtn" type="button" class="premium-hub-btn">Refresh Premium status</button>
+
+                                    <div class="premium-hub-grid">
+                                        <article class="premium-feature" data-premium-feature>
+                                            <h4>🎨 Exclusive themes</h4>
+                                            <p>Change the colours of the whole website.</p>
+                                            <div class="premium-theme-row" id="premiumThemeRow"></div>
+                                        </article>
+
+                                        <article class="premium-feature" data-premium-feature>
+                                            <h4>⭐ Premium badge &amp; frame</h4>
+                                            <p>A gold frame on your avatar, and a ⭐ next to your name on the leaderboard for everyone to see.</p>
+                                            <strong class="premium-feature-state" id="premiumBadgeState">Locked</strong>
+                                        </article>
+
+                                        <article class="premium-feature" data-premium-feature>
+                                            <h4>🎧 Study sounds</h4>
+                                            <p>Calm background sounds while you study.</p>
+                                            <div class="premium-sound-row" id="premiumSoundRow"></div>
+                                            <label class="premium-volume">Volume <input id="premiumVolume" type="range" min="0" max="100" value="40"></label>
+                                        </article>
+
+                                        <article class="premium-feature" data-premium-feature>
+                                            <h4>📤 Export study log</h4>
+                                            <p>Download every completed session.</p>
+                                            <div class="premium-actions">
+                                                <button id="premiumExportCsv" type="button" class="premium-hub-btn">Download CSV</button>
+                                                <button id="premiumExportPdf" type="button" class="premium-hub-btn">Print / PDF</button>
+                                            </div>
+                                            <p class="premium-hub-text" id="premiumExportStatus" role="status"></p>
+                                        </article>
+
+                                        <article class="premium-feature is-wide" data-premium-feature>
+                                            <h4>📊 Advanced statistics</h4>
+                                            <p>Daily and weekly charts, your best study hour, and this week versus last week.</p>
+                                            <button id="premiumStatsLoad" type="button" class="premium-hub-btn primary">Load my statistics</button>
+                                            <div id="premiumStatsOut" class="premium-stats-out"></div>
+                                        </article>
+                                    </div>
+                                </section>
                                 <div class="profile-info">
                                     <div><span>Total XP</span><strong id="profileXP">0 XP</strong></div>
                                     <div><span>Religion</span><strong id="profileReligionValue">—</strong></div>
@@ -2176,7 +2251,7 @@
     <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2c37cbacb5be4153b111312a178376fe"}'></script>
     <!-- End Cloudflare Web Analytics -->
 
-    <script src="app.js?v=20261219-rating" type="module"></script>
+    <script src="app.js?v=20261220-noguest" type="module"></script>
 
 
 <script>

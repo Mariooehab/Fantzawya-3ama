@@ -39,6 +39,16 @@ async function verifyFirebaseUser(request, env) {
   if (!user || user.disabled === true || !user.localId) throw new Error("INVALID_AUTH");
   return { uid: user.localId, email: user.email || "", displayName: user.displayName || "" };
 }
+async function listPremiumAmong(request, env) {
+  const body = await readJson(request);
+  const uids = Array.isArray(body.uids) ? [...new Set(body.uids)].slice(0, 50) : [];
+  if (!uids.length || !uids.every(validUid)) return json({ error: "Send between 1 and 50 valid user ids." }, 400);
+  const marks = uids.map(() => "?").join(",");
+  const result = await env.DB.prepare(`SELECT DISTINCT user_id FROM subscriptions
+    WHERE status = 'active' AND expires_at > ? AND user_id IN (${marks})`)
+    .bind(new Date().toISOString(), ...uids).all();
+  return json({ premiumUids: (result.results || []).map(row => row.user_id) });
+}
 async function requireOwner(request, env) {
   const user = await verifyFirebaseUser(request, env);
   if (!env.OWNER_UID || user.uid !== env.OWNER_UID) throw new Error("OWNER_ONLY");
@@ -168,6 +178,9 @@ export default {
 else if (request.method === "GET" && path === "/api/me/status") {
         const user = await verifyFirebaseUser(request, env);
         response = json({ success: true, ...(await getAdFreeStatus(user.uid, env)) });
+      } else if (request.method === "POST" && path === "/api/premium/badges") {
+        await verifyFirebaseUser(request, env);
+        response = await listPremiumAmong(request, env);
       } else if (request.method === "GET" && path === "/api/admin/subscriptions") {
         await requireOwner(request, env);
         response = await listPremiumSubscriptions(env);

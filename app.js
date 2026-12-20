@@ -31,6 +31,8 @@ import {
     updateEmail,
     updatePassword,
     sendPasswordResetEmail,
+    verifyPasswordResetCode,
+    confirmPasswordReset,
     getIdToken,
     getIdTokenResult
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
@@ -56,6 +58,7 @@ import {
     Timestamp
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 import { createSupportChat } from "./support-chat.js?v=20261216";
+import { buildDailyTotals, buildWeeklyTotals, bestStudyHour, compareWeeks, hourLabel, formatHm, recordsToCsv, dayKeyInZone } from "./premium-utils.js?v=20261220";
 import { getOrCreateDeviceId, describeDevice, buildClaimDoc, sessionVerdict } from "./single-session-utils.js?v=20261219";
 import { describeSession, pickNextWarning, warningCategoryTitle } from "./warnings-utils.js?v=20261218";
 
@@ -718,6 +721,65 @@ tabs.forEach(tab => {
 });
 
 
+/* RESET PASSWORD PAGE: the emailed link opens this form inside the website. */
+const resetPasswordForm = document.getElementById("resetPasswordForm");
+const resetPageParams = new URLSearchParams(window.location.search);
+const resetOobCode = resetPageParams.get("mode") === "resetPassword" ? resetPageParams.get("oobCode") : null;
+let resetModeActive = Boolean(resetOobCode);
+function leaveResetMode(messageText = "", isError = false) {
+    resetModeActive = false;
+    try { window.history.replaceState({}, "", window.location.pathname + window.location.hash); } catch { /* ignore */ }
+    resetPasswordForm.hidden = true;
+    resetPasswordForm.reset();
+    document.querySelector(".tabs")?.removeAttribute("hidden");
+    tabs.forEach(item => item.classList.toggle("active", item.dataset.tab === "login"));
+    loginForm.hidden = false;
+    registerForm.hidden = true;
+    showMessage(messageText, isError);
+}
+if (resetModeActive && resetPasswordForm) {
+    document.querySelector(".tabs")?.setAttribute("hidden", "");
+    loginForm.hidden = true;
+    registerForm.hidden = true;
+    resetPasswordForm.hidden = false;
+    const intro = document.getElementById("resetPasswordIntro");
+    const saveButton = document.getElementById("resetSaveBtn");
+    saveButton.disabled = true;
+    verifyPasswordResetCode(auth, resetOobCode).then(email => {
+        intro.textContent = "Choose a new password for " + email + ".";
+        saveButton.disabled = false;
+        document.getElementById("resetNewPassword").focus();
+    }).catch(error => {
+        console.error("Reset link check failed:", error?.code || error);
+        leaveResetMode("This reset link is invalid or has expired. Press Forgot password to get a new one.", true);
+    });
+    document.getElementById("resetBackBtn").addEventListener("click", () => leaveResetMode());
+    resetPasswordForm.addEventListener("submit", async event => {
+        event.preventDefault();
+        const newPassword = document.getElementById("resetNewPassword").value;
+        const confirmPassword = document.getElementById("resetConfirmPassword").value;
+        if (newPassword.length < 8 || newPassword.length > 128 || !/[A-Za-z\u0600-\u06FF]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+            showMessage("Password must be 8-128 characters and include at least one letter and one number.", true);
+            return;
+        }
+        if (newPassword !== confirmPassword) {
+            showMessage("The two passwords do not match.", true);
+            return;
+        }
+        saveButton.disabled = true;
+        try {
+            await confirmPasswordReset(auth, resetOobCode, newPassword);
+            leaveResetMode("Password changed successfully. Log in with your new password.");
+        } catch (error) {
+            console.error("Password reset failed:", error?.code || error);
+            if (error?.code === "auth/weak-password") showMessage("That password is too weak. Choose a stronger one.", true);
+            else if (error?.code === "auth/expired-action-code" || error?.code === "auth/invalid-action-code") leaveResetMode("This reset link is invalid or has expired. Press Forgot password to get a new one.", true);
+            else showMessage("Could not change the password. Check your connection and try again.", true);
+            saveButton.disabled = false;
+        }
+    });
+}
+
 /* AUTH PROFILE RECOVERY
    Firebase Authentication can create the account before a Firestore write fails.
    This repairs that half-created account instead of leaving registration stuck. */
@@ -1374,6 +1436,8 @@ async function loadDashboard(user, fallbackUsername = "") {
     watchAccountBan(user);
     initSingleSession(user);
     scheduleRatingPrompt(user);
+    applyCachedPremium(user);
+    refreshPremiumStatus(user);
     showPage(location.hash.replace("#", "") || "overview");
     const runForCurrentUser = (name, task) => runDashboardFeature(name, async () => {
         if (auth.currentUser?.uid === user.uid) return task();
@@ -6822,6 +6886,7 @@ function renderLeaderboardRows(list, ranked, currentUid) {
     ranked.forEach((member, index) => {
         const row = document.createElement("div");
         row.className = `leaderboard-row${member.uid === currentUid ? " is-current-user" : ""}`;
+        row.dataset.uid = member.uid;
         const left = document.createElement("div");
         left.className = "leaderboard-member";
         const rank = document.createElement("span");
@@ -6858,6 +6923,7 @@ function renderLeaderboardRows(list, ranked, currentUid) {
         row.append(left, time);
         list.append(row);
     });
+    decorateLeaderboardPremium(list, ranked.map(member => member.uid));
 }
 
 let leaderboardVisibilityEnabled = true;
@@ -9246,6 +9312,7 @@ onAuthStateChanged(auth, user => {
         initOwnerNotices(null);
         initUserWarnings(null);
         initSingleSession(null);
+        clearPremiumState();
         clearTimeout(ratingPromptTimer);
         ratingPromptUid = null;
         document.getElementById("ratingPromptModal")?.remove();
@@ -9261,15 +9328,365 @@ onAuthStateChanged(auth, user => {
 });
 
 
+/* PREMIUM FEATURES: themes, badge/frame, study sounds, export and advanced statistics.
+   The subscription itself is verified by the payments Worker; the features below are cosmetic or
+   work on data the member already owns, so they are gated in the interface only. */
+const premiumState = { active: false, uid: null };
+const PREMIUM_CACHE_MS = 7 * 86400000;
+const PREMIUM_THEMES = {
+    default: { label: "Default", swatch: "#22d3ee" },
+    violet: { label: "Violet", swatch: "#a78bfa", bg: "#0d0a17", s1: "#17122a", s2: "#201a38", s3: "#2b2449", accent: "#a78bfa", accentDark: "#7c5ce0", rgb: "167,139,250" },
+    sunset: { label: "Sunset", swatch: "#fb923c", bg: "#140c0a", s1: "#1f1411", s2: "#2a1b16", s3: "#38251d", accent: "#fb923c", accentDark: "#c2410c", rgb: "251,146,60" },
+    forest: { label: "Forest", swatch: "#4ade80", bg: "#0a120d", s1: "#101c14", s2: "#16271b", s3: "#1f3626", accent: "#4ade80", accentDark: "#16a34a", rgb: "74,222,128" },
+    rose: { label: "Rose", swatch: "#fb7185", bg: "#150a10", s1: "#21121a", s2: "#2d1824", s3: "#3d2232", accent: "#fb7185", accentDark: "#e11d48", rgb: "251,113,133" },
+    gold: { label: "Gold", swatch: "#facc15", bg: "#12100a", s1: "#1d1a0f", s2: "#292414", s3: "#383119", accent: "#facc15", accentDark: "#ca8a04", rgb: "250,204,21" }
+};
+function premiumStorageGet(key) { try { return localStorage.getItem(key); } catch { return null; } }
+function premiumStorageSet(key, value) { try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value); } catch { /* storage blocked */ } }
+
+function ensurePremiumStyles() {
+    if (document.getElementById("premiumStyles")) return;
+    const style = document.createElement("style");
+    style.id = "premiumStyles";
+    const themeCss = Object.entries(PREMIUM_THEMES).filter(([, t]) => t.bg).map(([name, t]) => `
+        html[data-fz-theme="${name}"]{--bg:${t.bg};--dark:${t.bg};--surface:${t.s1};--card:${t.s1};--surface-2:${t.s2};--card-light:${t.s2};--surface-3:${t.s3};
+            --lime:${t.accent};--lime-d:${t.accentDark};--gradient:linear-gradient(135deg,${t.accent},${t.accentDark});
+            --glass-fill:linear-gradient(145deg,rgba(${t.rgb},.24),rgba(${t.rgb},.06));--glass-fill-hover:linear-gradient(145deg,rgba(${t.rgb},.34),rgba(${t.rgb},.1));--glass-border:rgba(${t.rgb},.38)}
+        html[data-fz-theme="${name}"] body{background-color:${t.bg}}`).join("\n");
+    style.textContent = themeCss + `
+        body.premium-active #topbarAvatar, body.premium-active #profileAvatar{box-shadow:0 0 0 3px #facc15,0 0 16px rgba(250,204,21,.55)!important}
+        body.premium-active #topbarUsername::after{content:" ⭐"}
+        .premium-hub{margin:18px 0;padding:18px;border-radius:18px;border:1px solid rgba(250,204,21,.35);background:rgba(250,204,21,.05);text-align:left}
+        .premium-hub-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+        .premium-hub-head h3{margin:2px 0 0}
+        .premium-hub-eyebrow{font-size:.72rem;letter-spacing:.12em;color:#facc15;font-weight:800}
+        .premium-hub-badge{padding:5px 12px;border-radius:999px;background:rgba(250,204,21,.16);color:#facc15;font-weight:800;font-size:.75rem}
+        .premium-hub-text{margin:8px 0;opacity:.8;font-size:.9rem}
+        .premium-hub-upgrade{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}
+        .premium-hub-upgrade select{flex:1;min-width:160px;padding:10px 12px;border-radius:10px}
+        .premium-hub-btn{padding:9px 16px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:transparent;color:inherit;font:inherit;font-weight:700;cursor:pointer}
+        .premium-hub-btn.primary{background:#facc15;color:#1a1400;border-color:#facc15}
+        .premium-hub-btn:disabled{opacity:.45;cursor:not-allowed}
+        .premium-hub-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-top:14px}
+        .premium-feature{padding:14px;border-radius:14px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.03)}
+        .premium-feature.is-wide{grid-column:1/-1}
+        .premium-feature h4{margin:0 0 4px}
+        .premium-feature p{margin:0 0 10px;opacity:.75;font-size:.88rem}
+        .premium-feature.is-locked{opacity:.6}
+        .premium-feature.is-locked h4::after{content:" 🔒"}
+        .premium-theme-row,.premium-sound-row,.premium-actions{display:flex;flex-wrap:wrap;gap:8px}
+        .premium-theme-btn{display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;border:2px solid transparent;background:rgba(255,255,255,.07);color:inherit;font:inherit;font-size:.82rem;cursor:pointer}
+        .premium-theme-btn i{width:14px;height:14px;border-radius:50%;display:inline-block}
+        .premium-theme-btn.active,.premium-sound-btn.active{border-color:#facc15}
+        .premium-sound-btn{padding:6px 12px;border-radius:999px;border:2px solid transparent;background:rgba(255,255,255,.07);color:inherit;font:inherit;font-size:.82rem;cursor:pointer}
+        .premium-volume{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:.85rem}
+        .premium-volume input{flex:1}
+        .premium-stats-out{margin-top:12px}
+        .premium-stat-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+        .premium-stat-card{padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.06)}
+        .premium-stat-card small{display:block;opacity:.7;font-size:.75rem}
+        .premium-stat-card strong{font-size:1.15rem}
+        .premium-chart{display:flex;align-items:flex-end;gap:6px;height:120px;margin:6px 0 4px}
+        .premium-chart div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%}
+        .premium-chart span{display:block;width:100%;min-height:2px;border-radius:6px 6px 0 0;background:var(--lime,#22d3ee)}
+        .premium-chart-labels{display:flex;gap:6px;font-size:.68rem;opacity:.7}
+        .premium-chart-labels span{flex:1;text-align:center}
+    `;
+    document.head.append(style);
+}
+
+function applyPremiumTheme() {
+    const saved = premiumStorageGet("fantzawyaTheme:" + (premiumState.uid || ""));
+    const name = premiumState.active && PREMIUM_THEMES[saved]?.bg ? saved : "default";
+    if (name === "default") document.documentElement.removeAttribute("data-fz-theme");
+    else document.documentElement.setAttribute("data-fz-theme", name);
+    document.querySelectorAll(".premium-theme-btn").forEach(button => button.classList.toggle("active", button.dataset.theme === name));
+}
+
+function applyPremiumUi() {
+    ensurePremiumStyles();
+    document.body.classList.toggle("premium-active", premiumState.active);
+    document.querySelectorAll("[data-premium-feature]").forEach(card => {
+        card.classList.toggle("is-locked", !premiumState.active);
+        card.querySelectorAll("button, input").forEach(control => { control.disabled = !premiumState.active; });
+    });
+    const upgradeBox = document.getElementById("premiumUpgradeBox");
+    if (upgradeBox) upgradeBox.hidden = premiumState.active;
+    const badgeState = document.getElementById("premiumBadgeState");
+    if (badgeState) badgeState.textContent = premiumState.active ? "Active ✓" : "Locked until you subscribe";
+    if (!premiumState.active) stopPremiumSound();
+    applyPremiumTheme();
+}
+
+function setPremiumActive(uid, active, { persist = true } = {}) {
+    premiumState.uid = uid;
+    premiumState.active = Boolean(active) && Boolean(uid);
+    if (persist && uid) premiumStorageSet("fantzawyaPremium:" + uid, JSON.stringify({ active: premiumState.active, at: Date.now() }));
+    applyPremiumUi();
+    if (!premiumState.active) premiumBadgeCache.clear();
+}
+
+// Instant cosmetic state at login; the Worker answer (refreshPremiumStatus) replaces it a moment later.
+function applyCachedPremium(user) {
+    let cached = null;
+    try { cached = JSON.parse(premiumStorageGet("fantzawyaPremium:" + user.uid) || "null"); } catch { cached = null; }
+    const fresh = cached && Date.now() - (cached.at || 0) < PREMIUM_CACHE_MS;
+    setPremiumActive(user.uid, fresh && cached.active === true, { persist: false });
+}
+function clearPremiumState() {
+    premiumState.uid = null;
+    premiumState.active = false;
+    applyPremiumUi();
+}
+
+/* badges for other members (trusted answer from the Worker) */
+const premiumBadgeCache = new Map();
+async function fetchPremiumUids(uids) {
+    const now = Date.now();
+    const missing = uids.filter(uid => !(premiumBadgeCache.get(uid)?.at > now - 10 * 60 * 1000));
+    if (missing.length && auth.currentUser) {
+        try {
+            const token = await auth.currentUser.getIdToken();
+            const response = await fetch(PREMIUM_API_BASE + "/api/premium/badges", {
+                method: "POST",
+                headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+                body: JSON.stringify({ uids: missing.slice(0, 50) })
+            });
+            if (response.ok) {
+                const data = await response.json();
+                const premiumSet = new Set(Array.isArray(data.premiumUids) ? data.premiumUids : []);
+                missing.slice(0, 50).forEach(uid => premiumBadgeCache.set(uid, { premium: premiumSet.has(uid), at: now }));
+            }
+        } catch (error) { console.warn("Could not load Premium badges:", error?.message || error); }
+    }
+    return new Set(uids.filter(uid => premiumBadgeCache.get(uid)?.premium));
+}
+async function decorateLeaderboardPremium(list, uids) {
+    if (!auth.currentUser || !uids.length) return;
+    const premiumUids = await fetchPremiumUids(uids);
+    list.querySelectorAll(".leaderboard-row[data-uid]").forEach(row => {
+        if (!premiumUids.has(row.dataset.uid) || row.querySelector(".premium-star")) return;
+        const star = document.createElement("span");
+        star.className = "premium-star";
+        star.textContent = " ⭐";
+        star.title = "Premium member";
+        row.querySelector(".leaderboard-member strong")?.append(star);
+    });
+}
+
+/* themes */
+function buildPremiumThemeButtons() {
+    const row = document.getElementById("premiumThemeRow");
+    if (!row || row.childElementCount) return;
+    Object.entries(PREMIUM_THEMES).forEach(([name, theme]) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "premium-theme-btn";
+        button.dataset.theme = name;
+        const dot = document.createElement("i");
+        dot.style.background = theme.swatch;
+        button.append(dot, document.createTextNode(theme.label));
+        button.addEventListener("click", () => {
+            if (!premiumState.active) return;
+            premiumStorageSet("fantzawyaTheme:" + premiumState.uid, name);
+            applyPremiumTheme();
+        });
+        row.append(button);
+    });
+}
+
+/* study sounds (generated with the Web Audio API, no files needed) */
+const PREMIUM_SOUNDS = { rain: "🌧️ Rain", ocean: "🌊 Ocean", wind: "🌬️ Wind", fan: "🌀 Fan", white: "⚪ White noise" };
+let premiumAudio = null;
+function makeNoiseBuffer(context, kind) {
+    const length = context.sampleRate * 4;
+    const buffer = context.createBuffer(1, length, context.sampleRate);
+    const data = buffer.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0, last = 0;
+    for (let i = 0; i < length; i += 1) {
+        const white = Math.random() * 2 - 1;
+        if (kind === "white") data[i] = white * 0.5;
+        else if (kind === "brown") { last = (last + 0.02 * white) / 1.02; data[i] = last * 3.5; }
+        else {
+            b0 = 0.99886 * b0 + white * 0.0555179; b1 = 0.99332 * b1 + white * 0.0750759; b2 = 0.969 * b2 + white * 0.153852;
+            b3 = 0.8665 * b3 + white * 0.3104856; b4 = 0.55 * b4 + white * 0.5329522; b5 = -0.7616 * b5 - white * 0.016898;
+            data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11; b6 = white * 0.115926;
+        }
+    }
+    return buffer;
+}
+function startPremiumSound(name) {
+    stopPremiumSound();
+    const AudioCtor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtor || !premiumState.active) return;
+    const context = new AudioCtor();
+    const source = context.createBufferSource();
+    source.buffer = makeNoiseBuffer(context, name === "white" ? "white" : name === "ocean" || name === "fan" ? "brown" : "pink");
+    source.loop = true;
+    const master = context.createGain();
+    master.gain.value = Number(document.getElementById("premiumVolume")?.value || 40) / 100;
+    let node = source;
+    const chain = (filter) => { node.connect(filter); node = filter; };
+    const extras = [];
+    if (name === "rain") {
+        const hp = context.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 500; chain(hp);
+        const lp = context.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 7000; chain(lp);
+    } else if (name === "fan") {
+        const lp = context.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 700; chain(lp);
+    } else if (name === "wind" || name === "ocean") {
+        const lp = context.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = name === "wind" ? 1200 : 900; chain(lp);
+        const swell = context.createGain(); swell.gain.value = 0.6; chain(swell);
+        const lfo = context.createOscillator(); lfo.frequency.value = name === "wind" ? 0.15 : 0.1;
+        const depth = context.createGain(); depth.gain.value = 0.4;
+        lfo.connect(depth); depth.connect(swell.gain); lfo.start(); extras.push(lfo);
+    }
+    node.connect(master);
+    master.connect(context.destination);
+    source.start();
+    premiumAudio = { name, context, source, master, extras };
+    document.querySelectorAll(".premium-sound-btn").forEach(button => button.classList.toggle("active", button.dataset.sound === name));
+}
+function stopPremiumSound() {
+    if (premiumAudio) {
+        try { premiumAudio.source.stop(); premiumAudio.extras.forEach(item => item.stop()); premiumAudio.context.close(); } catch { /* already stopped */ }
+        premiumAudio = null;
+    }
+    document.querySelectorAll(".premium-sound-btn").forEach(button => button.classList.remove("active"));
+}
+function buildPremiumSoundButtons() {
+    const row = document.getElementById("premiumSoundRow");
+    if (!row || row.childElementCount) return;
+    Object.entries(PREMIUM_SOUNDS).forEach(([name, label]) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "premium-sound-btn";
+        button.dataset.sound = name;
+        button.textContent = label;
+        button.addEventListener("click", () => { if (premiumAudio?.name === name) stopPremiumSound(); else startPremiumSound(name); });
+        row.append(button);
+    });
+    document.getElementById("premiumVolume")?.addEventListener("input", event => {
+        if (premiumAudio) premiumAudio.master.gain.value = Number(event.target.value) / 100;
+    });
+}
+
+/* statistics and export */
+async function loadPremiumRecords() {
+    const user = auth.currentUser;
+    if (!user || !premiumState.active) throw new Error("Premium is not active.");
+    const records = await fetchStudyRecords(user.uid);
+    return { records, timeZone: currentProfile?.studyTimeZone || getLocalStudyTimeZone() };
+}
+function premiumChart(items, labelFor) {
+    const max = Math.max(1, ...items.map(item => item.seconds));
+    const chart = document.createElement("div");
+    chart.className = "premium-chart";
+    const labels = document.createElement("div");
+    labels.className = "premium-chart-labels";
+    items.forEach(item => {
+        const column = document.createElement("div");
+        const bar = document.createElement("span");
+        bar.style.height = Math.round((item.seconds / max) * 100) + "%";
+        column.title = labelFor(item) + ": " + formatHm(item.seconds);
+        column.append(bar);
+        chart.append(column);
+        const label = document.createElement("span");
+        label.textContent = labelFor(item);
+        labels.append(label);
+    });
+    const wrap = document.createElement("div");
+    wrap.append(chart, labels);
+    return wrap;
+}
+function premiumStatCard(label, value) {
+    const card = document.createElement("div");
+    card.className = "premium-stat-card";
+    card.append(Object.assign(document.createElement("small"), { textContent: label }), Object.assign(document.createElement("strong"), { textContent: value }));
+    return card;
+}
+async function showPremiumStats() {
+    const out = document.getElementById("premiumStatsOut");
+    const button = document.getElementById("premiumStatsLoad");
+    if (!out || !premiumState.active) return;
+    button.disabled = true;
+    out.textContent = "Loading…";
+    try {
+        const { records, timeZone } = await loadPremiumRecords();
+        const weeks = compareWeeks(records, timeZone);
+        const best = bestStudyHour(records, timeZone);
+        const cards = document.createElement("div");
+        cards.className = "premium-stat-cards";
+        cards.append(
+            premiumStatCard("This week", formatHm(weeks.thisWeek)),
+            premiumStatCard("Last week", formatHm(weeks.lastWeek)),
+            premiumStatCard("Change", weeks.deltaPct === null ? "—" : (weeks.deltaPct > 0 ? "+" : "") + weeks.deltaPct + "%"),
+            premiumStatCard("Best study hour", best ? hourLabel(best.hour) : "—")
+        );
+        const daily = Object.assign(document.createElement("h5"), { textContent: "Last 7 days" });
+        const weekly = Object.assign(document.createElement("h5"), { textContent: "Last 8 weeks" });
+        daily.style.margin = weekly.style.margin = "10px 0 0";
+        out.replaceChildren(cards, daily,
+            premiumChart(buildDailyTotals(records, timeZone, 7), item => item.key.slice(5)),
+            weekly,
+            premiumChart(buildWeeklyTotals(records, timeZone, 8), item => item.key.slice(5)));
+        if (!records.length) out.append(Object.assign(document.createElement("p"), { textContent: "No completed sessions yet. Your charts will appear after your first session.", className: "premium-hub-text" }));
+        button.textContent = "Refresh statistics";
+    } catch (error) {
+        console.error("Premium statistics failed:", error?.code || error);
+        out.textContent = "Could not load your statistics. Try again later.";
+    } finally { button.disabled = !premiumState.active; }
+}
+function escapeHtmlText(value) {
+    return String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+async function exportPremiumLog(kind) {
+    const status = document.getElementById("premiumExportStatus");
+    if (!premiumState.active) return;
+    status.textContent = "Preparing…";
+    try {
+        const { records, timeZone } = await loadPremiumRecords();
+        if (!records.length) { status.textContent = "No completed sessions to export yet."; return; }
+        if (kind === "csv") {
+            const url = URL.createObjectURL(new Blob([recordsToCsv(records, timeZone)], { type: "text/csv;charset=utf-8" }));
+            const link = document.createElement("a");
+            link.href = url; link.download = "fantzawya-study-log.csv";
+            document.body.append(link); link.click(); link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 5000);
+        } else {
+            const rows = [...records].sort((a, b) => b.endedAtMillis - a.endedAtMillis).map(record =>
+                `<tr><td>${escapeHtmlText(dayKeyInZone(record.endedAtMillis, timeZone))}</td><td>${escapeHtmlText(formatHm(record.durationSeconds))}</td><td>${record.mode === "stopwatch" ? "Stopwatch" : "Countdown"}</td></tr>`).join("");
+            const total = records.reduce((sum, record) => sum + record.durationSeconds, 0);
+            const page = `<!doctype html><html><head><meta charset="utf-8"><title>Fantzawya study log</title><style>body{font-family:Arial,sans-serif;padding:24px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #bbb;padding:6px 10px;text-align:left}th{background:#eee}</style></head><body><h2>Fantzawya 3ama - Study log</h2><p>${records.length} sessions - total ${escapeHtmlText(formatHm(total))}</p><table><thead><tr><th>Date</th><th>Duration</th><th>Mode</th></tr></thead><tbody>${rows}</tbody></table><script>window.onload=function(){window.print()}<\/script></body></html>`;
+            const url = URL.createObjectURL(new Blob([page], { type: "text/html" }));
+            if (!window.open(url, "_blank")) status.textContent = "Allow pop-ups for this site to print the log.";
+            setTimeout(() => URL.revokeObjectURL(url), 60000);
+        }
+        if (!status.textContent.startsWith("Allow")) status.textContent = "Done ✓";
+    } catch (error) {
+        console.error("Premium export failed:", error?.code || error);
+        status.textContent = "Could not export your log. Try again later.";
+    }
+}
+function initPremiumHub() {
+    ensurePremiumStyles();
+    buildPremiumThemeButtons();
+    buildPremiumSoundButtons();
+    document.getElementById("premiumStatsLoad")?.addEventListener("click", showPremiumStats);
+    document.getElementById("premiumExportCsv")?.addEventListener("click", () => exportPremiumLog("csv"));
+    document.getElementById("premiumExportPdf")?.addEventListener("click", () => exportPremiumLog("pdf"));
+    applyPremiumUi();
+}
+initPremiumHub();
+
 /* FANTZAWYA PREMIUM — manual WhatsApp subscriptions */
 const PREMIUM_API_BASE = "https://fantzawya-payments.01283618091mahmoud.workers.dev";
 const PREMIUM_WHATSAPP = "201289243824";
 
 async function refreshPremiumStatus(user = auth.currentUser) {
-    const textNode = document.getElementById("premiumStatusText");
-    const badge = document.getElementById("premiumStatusBadge");
+    const textNode = document.getElementById("premiumStatusText") || {};
+    const badge = document.getElementById("premiumStatusBadge") || {};
     const messageNode = document.getElementById("premiumPaymentMessage");
-    if (!user || !textNode || !badge) return;
+    if (!user) return;
     try {
         const token = await user.getIdToken();
         const response = await fetch(PREMIUM_API_BASE + "/api/me/status", {
@@ -9278,6 +9695,7 @@ async function refreshPremiumStatus(user = auth.currentUser) {
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || "Could not load subscription status.");
         const profileBadge = document.querySelector("#page-profile .profile-hero-content > .profile-badge");
+        if (auth.currentUser?.uid === user.uid) setPremiumActive(user.uid, Boolean(data.premiumActive));
         if (data.premiumActive) {
             badge.textContent = "PREMIUM ACTIVE";
             if (profileBadge) profileBadge.textContent = "✦ PREMIUM MEMBER";
@@ -9346,6 +9764,8 @@ document.getElementById("premiumRefreshBtn")?.addEventListener("click", () => re
 
 onAuthStateChanged(auth, async user => {
     if (authFlowInProgress) return;
+    // While the reset page is open nobody stays signed in behind it.
+    if (resetModeActive) { if (user) signOut(auth).catch(() => {}); return; }
     const nextUid = user?.uid || null;
     if (activeAuthUid !== nextUid) {
         stopAuthenticatedSubscriptions();
@@ -9359,7 +9779,6 @@ onAuthStateChanged(auth, async user => {
     if (user) {
         if (dashboardLoadedUid === user.uid) return;
         await loadDashboard(user);
-        refreshPremiumStatus(user);
     } else {
         accountBanUnsubscribe?.();
         accountBanUnsubscribe = null;
