@@ -1,0 +1,14 @@
+Fantzawya 3ama - Admin and Premium update
+
+Changes in this package:
+- Premium accounts bypass the single-active-device session lock; standard accounts retain the one-device rule.
+- Premium features panel starts collapsed and can be expanded/collapsed with the arrow.
+- A one-time-per-account-on-this-browser Premium introduction modal is shown after Premium status is checked. VIEW opens the profile Premium section.
+- Removed the automatic rating prompt and the rating selector from the feedback form.
+- Added Firestore rules for admin credit/debit balance counter updates on publicProfiles, restricted to the dedicated time fields.
+- Existing admin removal actions for credits and deductions are retained; removing an adjustment reverses the corresponding balance and deletes its ledger record.
+
+IMPORTANT:
+- Publish firestore.rules to Firebase for the admin time-balance change to work. The code change alone is not enough.
+- This ZIP intentionally excludes serviceAccountKey.json, storepass.txt, and fantzawya-release.jks because they contain private credentials/signing material. Keep those securely backed up and never publish them in a public repository.
+- No changes were pushed to GitHub.

@@ -489,6 +489,20 @@ service cloud.firestore {
           || request.resource.data.isPrivate is bool)
         && request.resource.data.updatedAt == request.time;
 
+      // Admin/owner study-time adjustments update only the dedicated balance counters.
+      allow update: if hasAdminPermission('add_time')
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['studyTimeCreditSeconds', 'studyTimeCreditUpdatedAt'])
+        && request.resource.data.studyTimeCreditSeconds is int
+        && request.resource.data.studyTimeCreditSeconds >= 0
+        && request.resource.data.studyTimeCreditUpdatedAt == request.time;
+      allow update: if hasAdminPermission('deduct_time')
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['studyTimePenaltySeconds', 'studyTimePenaltyUpdatedAt'])
+        && request.resource.data.studyTimePenaltySeconds is int
+        && request.resource.data.studyTimePenaltySeconds >= 0
+        && request.resource.data.studyTimePenaltyUpdatedAt == request.time;
+
       allow update: if hasAdminPermission('manage_bans')
         && request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['integrityScore', 'updatedAt'])

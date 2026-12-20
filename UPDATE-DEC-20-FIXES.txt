@@ -1,0 +1,9 @@
+Follow-up fixes
+- Premium announcement VIEW now switches to the profile, expands the Premium accordion, then scrolls to the hub. LATER dismisses the announcement.
+- Premium announcement now mentions multi-device access.
+- Premium feature list now includes simultaneous multi-device access; standard accounts remain single-device.
+- Control Center member directory loads in 250-document pages and reports the total loaded count.
+- Time adjustments now update the profile balance and create the ledger entry in one Firestore transaction; removal reverses the balance and removes the ledger entry.
+- Custom admin permissions are checked against their assigned permission map.
+
+Deployment note: publish firestore.rules to the primary Firebase project for the add/deduct/remove time operations. No GitHub push was performed.

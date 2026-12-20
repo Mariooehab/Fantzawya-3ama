@@ -1041,7 +1041,6 @@ feedbackForm?.addEventListener("submit", async event => {
     const messageInput = document.getElementById("feedbackMessage");
     const message = messageInput.value.trim();
     const category = document.getElementById("feedbackCategory").value;
-    const rating = Number(document.getElementById("feedbackRating").value) || null;
     const show = (text, error = false) => setInlineStatus("feedbackStatus", text, error);
     if (!user) return show("Please log in first.", true);
     if (message.length < 5 || message.length > 1000) return show("Write between 5 and 1000 characters.", true);
@@ -1052,7 +1051,6 @@ feedbackForm?.addEventListener("submit", async event => {
         await addDoc(collection(db, "feedback"), {
             uid: user.uid,
             category,
-            ...(rating ? { rating } : {}),
             message,
             status: "new",
             createdAt: serverTimestamp()
@@ -1070,107 +1068,6 @@ feedbackForm?.addEventListener("submit", async event => {
     }
 });
 
-/* RATING PROMPT: asks members "Do you like the website?" with empty stars; a tap sends the rating to the team. */
-const RATING_PROMPT_DELAY_MS = 45 * 1000;
-const RATING_PROMPT_RETRY_DAYS = 7;
-let ratingPromptTimer = null;
-let ratingPromptUid = null;
-function ratingPromptKey(uid) { return "fantzawyaRatingPrompt:" + uid; }
-function readRatingPromptState(uid) {
-    try { return JSON.parse(localStorage.getItem(ratingPromptKey(uid)) || "null"); } catch { return null; }
-}
-function writeRatingPromptState(uid, state) {
-    try { localStorage.setItem(ratingPromptKey(uid), JSON.stringify({ state, at: Date.now() })); } catch { /* storage blocked */ }
-}
-function scheduleRatingPrompt(user) {
-    if (ratingPromptUid === user.uid) return;
-    ratingPromptUid = user.uid;
-    clearTimeout(ratingPromptTimer);
-    const saved = readRatingPromptState(user.uid);
-    if (saved?.state === "done") return;
-    if (saved?.state === "later" && Date.now() - (saved.at || 0) < RATING_PROMPT_RETRY_DAYS * 86400000) return;
-    const attempt = () => {
-        if (auth.currentUser?.uid !== user.uid) return;
-        const busy = document.fullscreenElement || document.webkitFullscreenElement
-            || [...document.querySelectorAll(".app-message-modal, .whatsapp-channel-modal, .user-warning-modal")].some(el => !el.hidden);
-        if (busy || dashboard.hidden) { ratingPromptTimer = setTimeout(attempt, 60 * 1000); return; }
-        showRatingPrompt(user);
-    };
-    ratingPromptTimer = setTimeout(attempt, RATING_PROMPT_DELAY_MS);
-}
-function showRatingPrompt(user) {
-    if (document.getElementById("ratingPromptModal")) return;
-    const overlay = document.createElement("div");
-    overlay.id = "ratingPromptModal";
-    overlay.setAttribute("role", "dialog");
-    overlay.setAttribute("aria-modal", "true");
-    overlay.setAttribute("aria-labelledby", "ratingPromptTitle");
-    overlay.style.cssText = "position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;padding:16px;background:rgba(0,0,0,.6)";
-    const card = document.createElement("div");
-    card.style.cssText = "width:min(92vw,380px);padding:28px 24px;border-radius:20px;text-align:center;background:#12151d;color:#fff;border:1px solid rgba(34,211,238,.35);box-shadow:0 20px 60px rgba(0,0,0,.5)";
-    const title = document.createElement("h3");
-    title.id = "ratingPromptTitle";
-    title.textContent = "Do you like the website?";
-    title.style.cssText = "margin:0 0 6px;font-size:1.3rem";
-    const text = document.createElement("p");
-    text.textContent = "Rate your experience. It takes one tap and goes straight to the team.";
-    text.style.cssText = "margin:0 0 18px;opacity:.75;font-size:.95rem";
-    const row = document.createElement("div");
-    row.style.cssText = "display:flex;justify-content:center;gap:6px;margin-bottom:16px";
-    const status = document.createElement("p");
-    status.style.cssText = "min-height:1.2em;margin:0 0 10px;font-size:.9rem;color:#22d3ee";
-    const later = document.createElement("button");
-    later.type = "button";
-    later.textContent = "Maybe later";
-    later.style.cssText = "background:none;border:0;color:inherit;opacity:.65;text-decoration:underline;cursor:pointer;font:inherit;font-size:.9rem";
-    const stars = [];
-    const paint = count => stars.forEach((star, index) => { star.textContent = index < count ? "★" : "☆"; star.style.color = index < count ? "#facc15" : "#9ca3af"; });
-    let sending = false;
-    const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey); };
-    const onKey = event => { if (event.key === "Escape" && !sending) { writeRatingPromptState(user.uid, "later"); close(); } };
-    for (let value = 1; value <= 5; value += 1) {
-        const star = document.createElement("button");
-        star.type = "button";
-        star.textContent = "☆";
-        star.setAttribute("aria-label", value + (value === 1 ? " star" : " stars"));
-        star.style.cssText = "background:none;border:0;cursor:pointer;font-size:2.4rem;line-height:1;padding:2px;color:#9ca3af";
-        star.addEventListener("mouseenter", () => { if (!sending) paint(value); });
-        star.addEventListener("focus", () => { if (!sending) paint(value); });
-        star.addEventListener("click", async () => {
-            if (sending) return;
-            sending = true;
-            paint(value);
-            stars.forEach(item => { item.disabled = true; });
-            later.disabled = true;
-            try {
-                await addDoc(collection(db, "feedback"), {
-                    uid: user.uid, category: "rating", rating: value, message: "", status: "new", createdAt: serverTimestamp()
-                });
-                writeRatingPromptState(user.uid, "done");
-                status.textContent = "Thank you for rating us!";
-                setTimeout(close, 1600);
-            } catch (error) {
-                console.error("Could not send rating:", error?.code || error);
-                sending = false;
-                stars.forEach(item => { item.disabled = false; });
-                later.disabled = false;
-                status.style.color = "#ff6b81";
-                status.textContent = "Could not send your rating. Try again later.";
-            }
-        });
-        stars.push(star);
-        row.append(star);
-    }
-    row.addEventListener("mouseleave", () => { if (!sending) paint(0); });
-    later.addEventListener("click", () => { if (sending) return; writeRatingPromptState(user.uid, "later"); close(); });
-    card.append(title, text, row, status, later);
-    overlay.append(card);
-    document.addEventListener("keydown", onKey);
-    document.body.append(overlay);
-    stars[0].focus({ preventScroll: true });
-    paint(0);
-}
-
 /* SINGLE ACTIVE SESSION: only the device that logged in last stays signed in. */
 let pendingSessionClaim = false;
 let singleSessionUnsubscribe = null;
@@ -1183,6 +1080,7 @@ function stopSingleSession() {
 }
 async function initSingleSession(user) {
     if (!user) { stopSingleSession(); return; }
+    if (premiumState.active && premiumState.uid === user.uid) { stopSingleSession(); return; }
     if (singleSessionUid === user.uid && singleSessionUnsubscribe) return;
     stopSingleSession();
     singleSessionUid = user.uid;
@@ -1434,9 +1332,8 @@ async function loadDashboard(user, fallbackUsername = "") {
     mobileNav.hidden = false;
     dashboardLoadedUid = user.uid;
     watchAccountBan(user);
-    initSingleSession(user);
-    scheduleRatingPrompt(user);
     applyCachedPremium(user);
+    initSingleSession(user);
     refreshPremiumStatus(user);
     showPage(location.hash.replace("#", "") || "overview");
     const runForCurrentUser = (name, task) => runDashboardFeature(name, async () => {
@@ -9313,9 +9210,6 @@ onAuthStateChanged(auth, user => {
         initUserWarnings(null);
         initSingleSession(null);
         clearPremiumState();
-        clearTimeout(ratingPromptTimer);
-        ratingPromptUid = null;
-        document.getElementById("ratingPromptModal")?.remove();
         fantzawyaWatchOwnStudyPenalties(null);
         fantzawyaWatchOwnPublicStudyProfile(null);
         if (document.getElementById("page-admin")?.classList.contains("active")) showPage("overview");
@@ -9359,6 +9253,29 @@ function ensurePremiumStyles() {
         .premium-hub{margin:18px 0;padding:18px;border-radius:18px;border:1px solid rgba(250,204,21,.35);background:rgba(250,204,21,.05);text-align:left}
         .premium-hub-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
         .premium-hub-head h3{margin:2px 0 0}
+        .premium-hub-toggle{margin-left:auto;display:grid;place-items:center;width:40px;height:40px;flex:0 0 40px;border-radius:13px;border:1px solid rgba(177,140,255,.34);background:linear-gradient(145deg,rgba(167,139,250,.2),rgba(167,139,250,.06));color:#c4b5fd;cursor:pointer;transition:transform .25s ease,background .25s ease,border-color .25s ease}
+        .premium-hub-toggle:hover{background:rgba(167,139,250,.24);border-color:rgba(196,181,253,.65)}
+        .premium-hub-toggle svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .25s ease}
+        .premium-hub-toggle.is-open svg{transform:rotate(180deg)}
+        .premium-announcement-overlay{position:fixed;inset:0;z-index:2147482000;display:grid;place-items:center;padding:20px;background:rgba(5,4,14,.78);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);animation:premiumNoticeFade .22s ease both}
+        .premium-announcement-card{position:relative;overflow:hidden;width:min(92vw,440px);padding:30px 26px 24px;border:1px solid rgba(180,150,255,.3);border-radius:26px;background:radial-gradient(ellipse at 50% -15%,rgba(139,92,246,.3),transparent 58%),linear-gradient(145deg,#211a35 0%,#151222 62%,#100e1b 100%);color:#f8f7ff;text-align:center;box-shadow:0 28px 90px rgba(0,0,0,.58),inset 0 1px rgba(255,255,255,.08);animation:premiumNoticePop .3s cubic-bezier(.2,.8,.2,1) both}
+        .premium-announcement-card:before{content:"";position:absolute;inset:0 15% auto;height:1px;background:linear-gradient(90deg,transparent,rgba(196,181,253,.8),transparent)}
+        .premium-announcement-mark{width:62px;height:62px;margin:0 auto 16px;display:grid;place-items:center;border-radius:20px;background:linear-gradient(145deg,rgba(167,139,250,.28),rgba(124,92,224,.1));border:1px solid rgba(196,181,253,.36);box-shadow:0 8px 30px rgba(139,92,246,.18)}
+        .premium-announcement-mark svg{width:34px;height:34px;fill:rgba(196,181,253,.16);stroke:#c4b5fd;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+        .premium-announcement-eyebrow{display:block;margin-bottom:8px;color:#c4b5fd;font-size:.68rem;font-weight:900;letter-spacing:.2em}
+        .premium-announcement-card h3{margin:0;color:#fff;font-size:1.35rem;font-weight:900;letter-spacing:.045em}
+        .premium-announcement-copy{max-width:350px;margin:12px auto 22px;color:rgba(245,242,255,.76);font-size:.94rem;line-height:1.75}
+        .premium-announcement-actions{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center}
+        .premium-announcement-view,.premium-announcement-later{min-height:46px;padding:0 18px;border-radius:13px;font:inherit;font-size:.82rem;font-weight:900;letter-spacing:.06em;cursor:pointer;transition:transform .18s ease,filter .18s ease}
+        .premium-announcement-view{display:flex;align-items:center;justify-content:center;gap:10px;border:1px solid rgba(196,181,253,.5);background:linear-gradient(110deg,#a78bfa,#7c5ce0);color:#fff;box-shadow:0 8px 24px rgba(124,92,224,.28)}
+        .premium-announcement-view:hover,.premium-announcement-later:hover{filter:brightness(1.12);transform:translateY(-1px)}
+        .premium-announcement-view svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+        .premium-announcement-later{border:1px solid rgba(255,255,255,.13);background:rgba(255,255,255,.05);color:rgba(255,255,255,.7)}
+        @keyframes premiumNoticeFade{from{opacity:0}to{opacity:1}}
+        @keyframes premiumNoticePop{from{opacity:0;transform:translateY(12px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}
+        @media(max-width:420px){.premium-announcement-card{padding:25px 19px 20px;border-radius:22px}.premium-announcement-actions{grid-template-columns:1fr}.premium-announcement-later{min-height:40px}}
+        .premium-hub-highlight{outline:2px solid rgba(250,204,21,.75);box-shadow:0 0 28px rgba(250,204,21,.2)}
+        .premium-hub [hidden]{display:none!important}
         .premium-hub-eyebrow{font-size:.72rem;letter-spacing:.12em;color:#facc15;font-weight:800}
         .premium-hub-badge{padding:5px 12px;border-radius:999px;background:rgba(250,204,21,.16);color:#facc15;font-weight:800;font-size:.75rem}
         .premium-hub-text{margin:8px 0;opacity:.8;font-size:.9rem}
@@ -9401,6 +9318,68 @@ function applyPremiumTheme() {
     if (name === "default") document.documentElement.removeAttribute("data-fz-theme");
     else document.documentElement.setAttribute("data-fz-theme", name);
     document.querySelectorAll(".premium-theme-btn").forEach(button => button.classList.toggle("active", button.dataset.theme === name));
+}
+
+function initPremiumHubNotice(user) {
+    const hub = document.getElementById("premiumHub");
+    if (!user || !hub || premiumNoticeUid === user.uid) return;
+    premiumNoticeUid = user.uid;
+    const key = "fantzawyaPremiumNoticeSeen:" + user.uid;
+    try { if (localStorage.getItem(key) === "1") return; } catch { /* storage unavailable */ }
+    const overlay = document.createElement("div");
+    overlay.className = "app-message-modal premium-announcement-overlay";
+    const card = document.createElement("section");
+    card.className = "premium-announcement-card";
+    const mark = document.createElement("div"); mark.className = "premium-announcement-mark";
+    mark.innerHTML = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4.5 29.7 17l13.8 1.5-10.3 9.2 2.9 13.5L24 34.1 11.9 41.2l2.9-13.5L4.5 18.5 18.3 17 24 4.5Z"/><path d="m18.5 23.8 3.7 3.7 7.7-8"/></svg>';
+    const eyebrow = document.createElement("span"); eyebrow.className = "premium-announcement-eyebrow"; eyebrow.textContent = "A NEW WAY TO STUDY";
+    const title = document.createElement("h3"); title.textContent = "FANTZAWYA PREMIUM";
+    const message = document.createElement("p"); message.className = "premium-announcement-copy"; message.textContent = "Unlock exclusive themes, study sounds, profile badges and advanced statistics — plus use your Premium account on multiple devices at the same time.";
+    const actions = document.createElement("div"); actions.className = "premium-announcement-actions";
+    const view = document.createElement("button"); view.type = "button"; view.textContent = "VIEW PREMIUM";
+    view.className = "premium-announcement-view";
+    view.innerHTML = 'VIEW PREMIUM <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
+    const close = document.createElement("button"); close.type = "button"; close.textContent = "LATER"; close.className = "premium-announcement-later";
+    const dismiss = () => { try { localStorage.setItem(key, "1"); } catch { /* storage unavailable */ } overlay.remove(); };
+    view.addEventListener("click", () => {
+        dismiss();
+        showPage("profile");
+        const openHub = () => {
+            const toggle = hub.querySelector(".premium-hub-toggle");
+            if (toggle?.getAttribute("aria-expanded") !== "true") toggle?.click();
+            hub.scrollIntoView({behavior:"smooth",block:"center"});
+            hub.classList.add("premium-hub-highlight");
+            setTimeout(() => hub.classList.remove("premium-hub-highlight"), 2200);
+        };
+        requestAnimationFrame(() => requestAnimationFrame(openHub));
+    });
+    close.addEventListener("click", dismiss);
+    actions.append(view, close); card.append(mark, eyebrow, title, message, actions); overlay.append(card); document.body.append(overlay);
+}
+let premiumNoticeUid = null;
+
+function initPremiumAccordion() {
+    const hub = document.getElementById("premiumHub");
+    if (!hub || hub.dataset.accordionReady === "1") return;
+    hub.dataset.accordionReady = "1";
+    const head = hub.querySelector(".premium-hub-head");
+    const title = document.getElementById("premiumHubTitle");
+    if (!head || !title) return;
+    const toggle = document.createElement("button");
+    toggle.type = "button"; toggle.className = "premium-hub-toggle"; toggle.setAttribute("aria-expanded", "false");
+    toggle.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>';
+    toggle.setAttribute("aria-label", "Show Premium features");
+    head.append(toggle);
+    const body = [...hub.children].filter(node => node !== head);
+    body.forEach(node => node.hidden = true);
+    toggle.addEventListener("click", () => {
+        const open = toggle.getAttribute("aria-expanded") !== "true";
+        toggle.setAttribute("aria-expanded", String(open)); toggle.setAttribute("aria-label", open ? "Hide Premium features" : "Show Premium features");
+        toggle.classList.toggle("is-open", open);
+        body.forEach(node => node.hidden = !open);
+    });
+    head.style.cursor = "pointer";
+    head.addEventListener("click", event => { if (event.target !== toggle) toggle.click(); });
 }
 
 function applyPremiumUi() {
@@ -9668,6 +9647,7 @@ async function exportPremiumLog(kind) {
     }
 }
 function initPremiumHub() {
+    initPremiumAccordion();
     ensurePremiumStyles();
     buildPremiumThemeButtons();
     buildPremiumSoundButtons();
@@ -9695,7 +9675,7 @@ async function refreshPremiumStatus(user = auth.currentUser) {
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || "Could not load subscription status.");
         const profileBadge = document.querySelector("#page-profile .profile-hero-content > .profile-badge");
-        if (auth.currentUser?.uid === user.uid) setPremiumActive(user.uid, Boolean(data.premiumActive));
+        if (auth.currentUser?.uid === user.uid) { setPremiumActive(user.uid, Boolean(data.premiumActive)); initPremiumHubNotice(user); initSingleSession(user); }
         if (data.premiumActive) {
             badge.textContent = "PREMIUM ACTIVE";
             if (profileBadge) profileBadge.textContent = "✦ PREMIUM MEMBER";
