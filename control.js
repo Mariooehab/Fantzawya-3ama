@@ -97,6 +97,9 @@ function loadSettings(data = {}) {
   setField("scheduleNoticeLeadMinutes", data.scheduleNoticeLeadMinutes ?? 30);
   setField("scheduleNoticeTitle", data.scheduleNoticeTitle ?? "Upcoming system update");
   setField("scheduleNoticeMessage", data.scheduleNoticeMessage ?? "Please save your study time before the update.");
+  setField("studySessionsDisabled", data.studySessionsDisabled);
+  setField("studySessionsDisabledMessage", data.studySessionsDisabledMessage ??
+    "خدمة Study Sessions تحت التحديث مؤقتًا لحين عودة قاعدة البيانات للعمل.");
   setField("webActive", data.webActive);
   setField("webVersion", data.webVersion ?? "1.3");
   setField("webTitle", data.webTitle ?? "New Website Update");
@@ -196,6 +199,9 @@ $("settingsForm").addEventListener("submit", async event => {
     scheduleNoticeTitle: $("scheduleNoticeTitle").value.trim() || "Upcoming system update",
     scheduleNoticeMessage: $("scheduleNoticeMessage").value.trim(),
     ...webSettings,
+    studySessionsDisabled: $("studySessionsDisabled").checked,
+    studySessionsDisabledMessage: $("studySessionsDisabledMessage").value.trim() ||
+      "خدمة Study Sessions تحت التحديث مؤقتًا لحين عودة قاعدة البيانات للعمل.",
     webAnnouncementId: webAnnouncementChanged
       ? "web-" + Date.now().toString(36)
       : lastLoadedSettings.webAnnouncementId,
