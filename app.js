@@ -5774,7 +5774,16 @@ async function openStudyRoom(roomId){
             return;
         }
         const previous = activeStudyRoomData;
-        activeStudyRoomData = { id: snapshot.id, ...snapshot.data() };
+        const serverRoomData = snapshot.data();
+        const localStopKey = studyRoomLocalStopKey(roomId, uid);
+        const locallyStopped = (() => { try { return localStorage.getItem(localStopKey) === "1"; } catch { return false; } })();
+        activeStudyRoomData = {
+            id: snapshot.id,
+            ...serverRoomData,
+            ...(locallyStopped && serverRoomData.status !== "completed"
+                ? { status: "ending", localStopPending: true }
+                : {})
+        };
         if (previous && (Number(activeStudyRoomData.participantEventRevision) || 0) >
             (Number(previous.participantEventRevision) || 0)) {
             activeStudyRoomNotice = activeStudyRoomData.lastParticipantEvent?.action === "kicked"
@@ -5806,7 +5815,8 @@ async function openStudyRoom(roomId){
     if (uid) {
         studyRoomChatUnsubscribe = onSnapshot(query(
             collection(db, "studyRooms", roomId, "messages"),
-            orderBy("createdAt", "asc")
+            orderBy("createdAt", "desc"),
+            limitToLast(30)
         ), snapshot => {
             if (activeStudyRoomId !== roomId || auth.currentUser?.uid !== uid) return;
             renderStudyRoomChat(snapshot.docs);
@@ -5828,6 +5838,16 @@ async function openStudyRoom(roomId){
             showAppPopup(`The host removed you from “${roomName}”. You no longer have access to this active session.`);
         }, error => console.error("Study Session removal notice sync failed:", error));
     }
+}
+
+function studyRoomLocalStopKey(roomId, uid = auth.currentUser?.uid) {
+    return `fantzawya:study-room-local-stop:${uid || "unknown"}:${roomId}`;
+}
+function clearStudyRoomLocalStop(roomId, uid = auth.currentUser?.uid) {
+    try { localStorage.removeItem(studyRoomLocalStopKey(roomId, uid)); } catch {}
+}
+function persistStudyRoomLocalStop(roomId, uid = auth.currentUser?.uid) {
+    try { localStorage.setItem(studyRoomLocalStopKey(roomId, uid), "1"); } catch {}
 }
 
 function stopStudyRoomTicker() {
@@ -6102,6 +6122,9 @@ async function endStudyRoom(auto){
     }
 
     const roomId = room.id;
+    const uid = auth.currentUser?.uid;
+    const roomRef = doc(db, "studyRooms", roomId);
+    let endRequestCommitted = room.status === "ending";
     studyRoomActionPending = true;
     if (room.status === "active") {
         activeStudyRoomData = { ...room, status: "ending", endRequestedAt: new Date(), autoEnded: auto };
@@ -6109,42 +6132,58 @@ async function endStudyRoom(auto){
     }
     document.getElementById("studyLiveSubtext").textContent = "Saving final session time…";
     try {
-        await runTransaction(db, async transaction => {
-            const roomRef = doc(db, "studyRooms", roomId);
-            const snapshot = await transaction.get(roomRef);
-            if (!snapshot.exists()) throw new Error("This Study Session no longer exists.");
-            const latest = snapshot.data();
-            if (latest.status === "ending" || latest.status === "completed") return;
-            if (latest.ownerUid !== auth.currentUser?.uid || latest.status !== "active") {
-                throw new Error("Only the host can end an active Study Session.");
+        if (!endRequestCommitted) {
+            try {
+                await runTransaction(db, async transaction => {
+                    const snapshot = await transaction.get(roomRef);
+                    if (!snapshot.exists()) throw new Error("This Study Session no longer exists.");
+                    const latest = snapshot.data();
+                    if (latest.status === "ending" || latest.status === "completed") return;
+                    if (latest.ownerUid !== uid || latest.status !== "active") {
+                        throw new Error("Only the host can end an active Study Session.");
+                    }
+                    transaction.update(roomRef, {
+                        status: "ending",
+                        endRequestedAt: serverTimestamp(),
+                        autoEnded: auto
+                    });
+                });
+                endRequestCommitted = true;
+            } catch (error) {
+                // Direct update avoids the transaction's read when the free read quota is exhausted.
+                if (error?.code !== "resource-exhausted") throw error;
+                await updateDoc(roomRef, {
+                    status: "ending",
+                    endRequestedAt: serverTimestamp(),
+                    autoEnded: auto
+                });
+                endRequestCommitted = true;
+                activeStudyRoomData = { ...activeStudyRoomData, status: "ending", localStopPending: true };
+                persistStudyRoomLocalStop(roomId, uid);
+                throw error;
             }
-            transaction.update(roomRef, {
-                status: "ending",
-                endRequestedAt: serverTimestamp(),
-                autoEnded: auto
-            });
-        });
+        }
+
         const finalized = await runTransaction(db, async transaction => {
-            const roomRef = doc(db, "studyRooms", roomId);
             const snapshot = await transaction.get(roomRef);
             if (!snapshot.exists()) throw new Error("This Study Session no longer exists.");
             const latest = snapshot.data();
             if (latest.status === "completed") return latest;
-            if (latest.ownerUid !== auth.currentUser?.uid || latest.status !== "ending" || !latest.endRequestedAt) {
+            if (latest.ownerUid !== uid || latest.status !== "ending" || !latest.endRequestedAt) {
                 throw new Error("The Study Session is not ready to be finalized.");
             }
             const finalSeconds = studyRoomElapsedSeconds(latest, latest.endRequestedAt);
             transaction.update(roomRef, {
                 status: "completed",
                 endedAt: latest.endRequestedAt,
-                finalSeconds,
-                autoEnded: latest.autoEnded === true
+                finalSeconds
             });
-            return { ...latest, status: "completed", endedAt: latest.endRequestedAt, finalSeconds, autoEnded: latest.autoEnded === true };
+            return { ...latest, status: "completed", endedAt: latest.endRequestedAt, finalSeconds };
         });
+        clearStudyRoomLocalStop(roomId, uid);
         if (activeStudyRoomId === roomId && activeStudyRoomData?.status !== "completed") {
             activeStudyRoomData = { ...activeStudyRoomData, ...finalized };
-            if ((activeStudyRoomData.memberUids || []).includes(auth.currentUser?.uid)) {
+            if ((activeStudyRoomData.memberUids || []).includes(uid)) {
                 saveStudyRoomCompletion(roomId).catch(error => {
                     console.error("Could not save Study Session completion:", error);
                 });
@@ -6156,11 +6195,21 @@ async function endStudyRoom(auto){
         }
     } catch (error) {
         console.error("Could not end Study Session:", error);
+        if (error?.code === "resource-exhausted" && endRequestCommitted) {
+            persistStudyRoomLocalStop(roomId, uid);
+            activeStudyRoomData = { ...activeStudyRoomData, status: "ending", localStopPending: true };
+            activeStudyRoomUnsubscribe?.();
+            studyRoomChatUnsubscribe?.();
+            activeStudyRoomRemovalUnsubscribe?.();
+            activeStudyRoomUnsubscribe = null;
+            studyRoomChatUnsubscribe = null;
+            activeStudyRoomRemovalUnsubscribe = null;
+        }
         if (activeStudyRoomId === roomId && activeStudyRoomData) {
             renderStudyRoom();
             showAppPopup(
                 activeStudyRoomData.status === "ending"
-                    ? `The timer is stopped, but saving the final session time did not finish: ${studyRoomActionError(error, "end")} Use RETRY SAVE when the connection is available.`
+                    ? `The timer is stopped for everyone. Final statistics are waiting for Firestore quota to reset. Use RETRY SAVE later. (${studyRoomActionError(error, "end")})`
                     : studyRoomActionError(error, "end"),
                 { error: true }
             );
@@ -6171,7 +6220,6 @@ async function endStudyRoom(auto){
         if (activeStudyRoomId === roomId && activeStudyRoomData) renderStudyRoom();
     }
 }
-
 
 function closeActiveStudyRoom(){
     if (studyRoomChatUnsubscribe) studyRoomChatUnsubscribe();
