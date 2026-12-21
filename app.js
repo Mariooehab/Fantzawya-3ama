@@ -5742,6 +5742,7 @@ async function respondStudyInvite(inviteId, roomId, accept, button = null) {
               }
             }
 
+            try { localStorage.setItem(`fantzawya:study-room-joined-at:${uid}:${roomId}`, String(Date.now())); } catch {}
             await openStudyRoom(roomId);
 
         } else {
@@ -5803,6 +5804,9 @@ async function openStudyRoom(roomId){
                 ? { status: "ending", localStopPending: true }
                 : {})
         };
+        if (activeStudyRoomData.status === "active" || activeStudyRoomData.status === "ending" || activeStudyRoomData.status === "completed") {
+            persistStudyRoomLocalTime(activeStudyRoomData);
+        }
         if (previous && (Number(activeStudyRoomData.participantEventRevision) || 0) >
             (Number(previous.participantEventRevision) || 0)) {
             activeStudyRoomNotice = activeStudyRoomData.lastParticipantEvent?.action === "kicked"
@@ -5859,6 +5863,50 @@ async function openStudyRoom(roomId){
     }
 }
 
+function studyRoomLocalTimeKey(roomId, uid = auth.currentUser?.uid) {
+    return `fantzawya:study-room-pending-time:${uid || "unknown"}:${roomId}`;
+}
+function readStudyRoomLocalTime(roomId, uid = auth.currentUser?.uid) {
+    try {
+        const raw = localStorage.getItem(studyRoomLocalTimeKey(roomId, uid));
+        return raw ? JSON.parse(raw) : null;
+    } catch { return null; }
+}
+function persistStudyRoomLocalTime(room, uid = auth.currentUser?.uid, endMillis = Date.now()) {
+    if (!room?.id || !uid || room.status !== "active" && room.status !== "ending" && room.status !== "completed") return;
+    const roomStartedAt = studyRoomTimestampMillis(room.startedAt);
+    if (!roomStartedAt) return;
+    const isCreator = uid === (room.createdByUid || room.ownerUid);
+    const localJoinKey = `fantzawya:study-room-joined-at:${uid}:${room.id}`;
+    let localJoinMillis = 0;
+    try { localJoinMillis = Number(localStorage.getItem(localJoinKey)) || 0; } catch {}
+    const participantStartedAt = isCreator ? roomStartedAt : Math.max(roomStartedAt, localJoinMillis || roomStartedAt);
+    let effectiveEnd = Number(endMillis) || Date.now();
+    if (room.status === "ending" || room.status === "completed") {
+        effectiveEnd = studyRoomTimestampMillis(room.endRequestedAt || room.endedAt) || effectiveEnd;
+    }
+    if (room.mode === "countdown") effectiveEnd = Math.min(effectiveEnd, roomStartedAt + Math.max(0, Number(room.durationSeconds) || 0) * 1000);
+    if (room.mode === "until") {
+        const target = studyRoomTimestampMillis(room.targetEndAt);
+        if (target) effectiveEnd = Math.min(effectiveEnd, target);
+    }
+    const durationSeconds = Math.max(0, Math.floor((effectiveEnd - participantStartedAt) / 1000));
+    try {
+        localStorage.setItem(studyRoomLocalTimeKey(room.id, uid), JSON.stringify({
+            roomId: room.id, uid, durationSeconds, mode: room.mode,
+            startedAtMillis: participantStartedAt, endedAtMillis: effectiveEnd,
+            savedAtMillis: Date.now(), status: room.status
+        }));
+    } catch (error) {
+        console.warn("Could not cache Study Session time locally:", error);
+    }
+}
+function clearStudyRoomLocalTime(roomId, uid = auth.currentUser?.uid) {
+    try {
+        localStorage.removeItem(studyRoomLocalTimeKey(roomId, uid));
+        localStorage.removeItem(`fantzawya:study-room-joined-at:${uid || "unknown"}:${roomId}`);
+    } catch {}
+}
 function studyRoomLocalStopKey(roomId, uid = auth.currentUser?.uid) {
     return `fantzawya:study-room-local-stop:${uid || "unknown"}:${roomId}`;
 }
@@ -6062,6 +6110,9 @@ if (addRoomFriendsBtn) addRoomFriendsBtn.addEventListener("click", async () => {
 function tickStudyRoom(){
     const room = activeStudyRoomData;
     if (!room) { stopStudyRoomTicker(); return; }
+    if (room.status === "active" || room.status === "ending" || room.status === "completed") {
+        persistStudyRoomLocalTime(room);
+    }
     const clock = document.getElementById("studyLiveClock");
     const subtext = document.getElementById("studyLiveSubtext");
     if (room.status === "waiting") {
@@ -6200,6 +6251,7 @@ async function endStudyRoom(auto){
             return { ...latest, status: "completed", endedAt: latest.endRequestedAt, finalSeconds };
         });
         clearStudyRoomLocalStop(roomId, uid);
+        if (activeStudyRoomId === roomId && activeStudyRoomData) persistStudyRoomLocalTime({ ...activeStudyRoomData, ...finalized }, uid, studyRoomTimestampMillis(finalized.endedAt) || Date.now());
         if (activeStudyRoomId === roomId && activeStudyRoomData?.status !== "completed") {
             activeStudyRoomData = { ...activeStudyRoomData, ...finalized };
             if ((activeStudyRoomData.memberUids || []).includes(uid)) {
@@ -6325,6 +6377,7 @@ async function saveStudyRoomCompletion(roomId) {
             completedAt: room.endedAt
         });
     });
+    clearStudyRoomLocalTime(roomId, uid);
 }
 
 
