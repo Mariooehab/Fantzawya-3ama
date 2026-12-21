@@ -242,6 +242,7 @@ keepAboveFullscreen(maintenanceOverlay);
 keepAboveFullscreen(maintenanceNotice);
 
 let maintenanceModeActive = false;
+let studySessionServiceDisabled = false;
 let maintenanceModeUnsubscribe = null;
 let maintenanceScheduleTimer = null;
 let latestMaintenanceUpdate = {};
@@ -272,6 +273,18 @@ function renderMaintenanceMode(update = {}) {
     // Keep maintenance bypassed on localhost, while still allowing the scheduled notice to be previewed.
     maintenanceOverlay.hidden = isLocalDevelopment || !shouldStop;
     maintenanceModeActive = shouldStop && !isLocalDevelopment;
+
+    studySessionServiceDisabled = update.studySessionsDisabled === true;
+    document.querySelectorAll('[data-page="challenges"]').forEach(link => {
+        link.setAttribute("aria-disabled", studySessionServiceDisabled ? "true" : "false");
+        link.classList.toggle("is-service-disabled", studySessionServiceDisabled);
+    });
+    if (studySessionServiceDisabled && document.querySelector('.app-page.active[data-page="challenges"]')) {
+        showPage("overview");
+        showAppPopup(String(update.studySessionsDisabledMessage ||
+            "Study Sessions are temporarily unavailable while we wait for the database quota to reset."),
+            { title: "Study Sessions temporarily unavailable", okLabel: "GOT IT" });
+    }
 
     const noticeEnabled = update.scheduleNoticeEnabled === true;
     const noticeIsDue = noticeEnabled && hasSchedule && now < scheduledStop && !shouldStop;
@@ -427,6 +440,12 @@ if (window.Capacitor?.isNativePlatform?.()) {
 /* PAGE NAVIGATION */
 let supportChatController = null; // created near the admin panel code once every dependency exists
 function showPage(pageName) {
+    if (pageName === "challenges" && studySessionServiceDisabled) {
+        showAppPopup(String(latestMaintenanceUpdate.studySessionsDisabledMessage ||
+            "Study Sessions are temporarily unavailable while we wait for the database quota to reset."),
+            { title: "Study Sessions temporarily unavailable", okLabel: "GOT IT" });
+        pageName = "overview";
+    }
     const validPages = ["overview", "study", "prayers", "exams", "challenges", "leaderboard", "friends", "blocks", "league", "todo", "backlog", "profile", "help", "admin"];
     const canOpenPrayerPage = pageName !== "prayers" || currentProfile?.religion === "muslim";
     const canOpenAdminPage = pageName !== "admin" || ["owner", "owner_wife", "admin", "custom_admin"].includes(fantzawyaAdminRole);
@@ -8157,6 +8176,64 @@ async function fantzawyaOpenAdminPanel() {
             summary.append(card);
         });
         content.append(summary);
+
+        // Owner-only emergency switch for the Study Sessions service.
+        if (isOwnerAccount(auth.currentUser)) {
+            const serviceSection = fantzawyaAdminElement("section", "fantz-admin-section is-wide");
+            serviceSection.append(
+                fantzawyaAdminElement("h3", "", "⚙️ Study Sessions Availability"),
+                fantzawyaAdminElement("p", "fantz-admin-description",
+                    "Temporarily disable Study Sessions for everyone without taking the rest of Fantzawya offline.")
+            );
+            const serviceStatus = fantzawyaAdminElement("p", "fantz-admin-description",
+                latestMaintenanceUpdate.studySessionsDisabled === true ? "STATUS: DISABLED" : "STATUS: ENABLED");
+            const serviceMessage = document.createElement("textarea");
+            serviceMessage.rows = 3;
+            serviceMessage.maxLength = 240;
+            serviceMessage.placeholder = "Study Sessions are temporarily unavailable while we wait for the database quota to reset.";
+            serviceMessage.value = String(latestMaintenanceUpdate.studySessionsDisabledMessage ||
+                "Study Sessions are temporarily unavailable while we wait for the database quota to reset.");
+            serviceMessage.className = "fantz-admin-input";
+            serviceMessage.style.width = "100%";
+            serviceMessage.style.marginTop = "10px";
+            const serviceToggle = fantzawyaAdminElement("button", "fantz-admin-action",
+                latestMaintenanceUpdate.studySessionsDisabled === true ? "ENABLE STUDY SESSIONS" : "DISABLE STUDY SESSIONS");
+            serviceToggle.type = "button";
+            serviceToggle.addEventListener("click", async () => {
+                const nextDisabled = latestMaintenanceUpdate.studySessionsDisabled !== true;
+                if (!await appConfirm(nextDisabled
+                    ? "Disable Study Sessions for every member? The rest of the website will remain available."
+                    : "Re-enable Study Sessions for every member?")) return;
+                serviceToggle.disabled = true;
+                serviceToggle.textContent = "SAVING...";
+                try {
+                    await updateDoc(doc(controlDb, "appUpdates", "latest"), {
+                        studySessionsDisabled: nextDisabled,
+                        studySessionsDisabledMessage: String(serviceMessage.value || "").trim() ||
+                            "Study Sessions are temporarily unavailable while we wait for the database quota to reset.",
+                        studySessionsDisabledAt: serverTimestamp(),
+                        studySessionsDisabledBy: auth.currentUser.uid
+                    });
+                    await fantzawyaLogAdminActivity({
+                        action: nextDisabled ? "disable_study_sessions" : "enable_study_sessions",
+                        details: "Study Sessions service switch changed from Admin Control Center."
+                    });
+                    showAppPopup(nextDisabled ? "Study Sessions have been disabled for all members." :
+                        "Study Sessions are available again for all members.",
+                        { title: "Service setting updated", okLabel: "DONE" });
+                } catch (error) {
+                    console.error("Could not update Study Sessions availability:", error);
+                    showAppPopup("Could not save the setting. Check the Control project's Firestore write permissions and try again.",
+                        { title: "Update failed", error: true });
+                } finally {
+                    serviceToggle.disabled = false;
+                    serviceToggle.textContent = latestMaintenanceUpdate.studySessionsDisabled === true
+                        ? "ENABLE STUDY SESSIONS" : "DISABLE STUDY SESSIONS";
+                }
+            });
+            serviceSection.append(serviceStatus, serviceMessage, serviceToggle);
+            content.append(serviceSection);
+        }
 
         // Dedicated admin team directory (separate from the full members list).
         const adminTeamSection = fantzawyaAdminElement("section", "fantz-admin-section is-wide");
