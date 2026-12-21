@@ -5816,7 +5816,7 @@ async function openStudyRoom(roomId){
         studyRoomChatUnsubscribe = onSnapshot(query(
             collection(db, "studyRooms", roomId, "messages"),
             orderBy("createdAt", "desc"),
-            limitToLast(30)
+            limit(30)
         ), snapshot => {
             if (activeStudyRoomId !== roomId || auth.currentUser?.uid !== uid) return;
             renderStudyRoomChat(snapshot.docs);
