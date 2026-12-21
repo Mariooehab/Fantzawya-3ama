@@ -1547,13 +1547,9 @@
                                     </div>
                                     <p id="premiumPaymentMessage" class="premium-hub-text" role="status" aria-live="polite"></p>
                                     <button id="premiumRefreshBtn" type="button" class="premium-hub-btn">Refresh Premium status</button>
+                                    <button id="premiumToggleFeatures" type="button" class="premium-hub-btn" aria-expanded="true">Hide features</button>
 
                                     <div class="premium-hub-grid">
-                                        <article class="premium-feature" data-premium-feature>
-                                            <h4>📱 Multi-device access</h4>
-                                            <p>Open your Premium account on multiple devices at the same time. Standard accounts remain limited to one active device.</p>
-                                        </article>
-
                                         <article class="premium-feature" data-premium-feature>
                                             <h4>🎨 Exclusive themes</h4>
                                             <p>Change the colours of the whole website.</p>
@@ -1564,6 +1560,12 @@
                                             <h4>⭐ Premium badge &amp; frame</h4>
                                             <p>A gold frame on your avatar, and a ⭐ next to your name on the leaderboard for everyone to see.</p>
                                             <strong class="premium-feature-state" id="premiumBadgeState">Locked</strong>
+                                        </article>
+
+                                        <article class="premium-feature" data-premium-feature>
+                                            <h4>🖥️ Multiple devices</h4>
+                                            <p>Stay logged in on your laptop, phone and tablet at the same time. Free accounts can use one device only: logging in somewhere else signs the other one out.</p>
+                                            <strong class="premium-feature-state" id="premiumDevicesState">Free accounts: one device at a time</strong>
                                         </article>
 
                                         <article class="premium-feature" data-premium-feature>
@@ -1789,6 +1791,20 @@
                                 <button class="community-action-btn" id="changePasswordBtn" type="button">CHANGE PASSWORD</button>
                                 <p id="passwordStatus" class="community-note" aria-live="polite"></p>
                             </div>
+
+                            <div class="account-security" id="deleteAccountBox" style="margin-top:22px;padding-top:18px;border-top:1px solid rgba(255,107,129,.35)">
+                                <h4 style="color:#ff6b81">Delete my account</h4>
+                                <p class="community-note">This permanently deletes your account and all your personal data: profile, study sessions, friends and requests, blocks, messages, support chat, feedback and tasks. It cannot be undone.</p>
+
+                                <label for="deleteAccountPassword">Current password</label>
+                                <input id="deleteAccountPassword" type="password" autocomplete="current-password">
+
+                                <label for="deleteAccountConfirm">Type DELETE to confirm</label>
+                                <input id="deleteAccountConfirm" type="text" autocomplete="off" autocapitalize="characters" placeholder="DELETE">
+
+                                <button class="community-action-btn" id="deleteAccountBtn" type="button" style="background:#e11d48;color:#fff">DELETE MY ACCOUNT FOREVER</button>
+                                <p id="deleteAccountStatus" class="community-note" aria-live="polite"></p>
+                            </div>
                         </article>
 
                     </div>
@@ -2011,6 +2027,15 @@
                                 <option value="bug">🐞 Bug / problem</option>
                                 <option value="praise">❤️ Something I like</option>
                                 <option value="other">💬 Other</option>
+                            </select>
+                            <label for="feedbackRating">Rating (optional)</label>
+                            <select id="feedbackRating">
+                                <option value="">No rating</option>
+                                <option value="5">★★★★★ 5</option>
+                                <option value="4">★★★★ 4</option>
+                                <option value="3">★★★ 3</option>
+                                <option value="2">★★ 2</option>
+                                <option value="1">★ 1</option>
                             </select>
                             <label for="feedbackMessage">Your message</label>
                             <textarea id="feedbackMessage" rows="4" minlength="5" maxlength="1000" placeholder="Tell us what's on your mind…" required></textarea>
@@ -2247,7 +2272,7 @@
     <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2c37cbacb5be4153b111312a178376fe"}'></script>
     <!-- End Cloudflare Web Analytics -->
 
-    <script src="app.js?v=20261220-noguest" type="module"></script>
+    <script src="app.js?v=20261221-devices" type="module"></script>
 
 
 <script>

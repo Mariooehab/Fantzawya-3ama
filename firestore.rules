@@ -288,7 +288,8 @@ service cloud.firestore {
           .affectedKeys().hasAny(['prayerSettings'])
           || validPrayerSettings(request.resource.data.prayerSettings));
 
-      allow delete: if false;
+      // Members can delete their own account document (account deletion).
+      allow delete: if owner(userId);
 
       // PRAYER REMINDERS
       match /prayerReminders/{reminderId} {
@@ -310,7 +311,9 @@ service cloud.firestore {
       // FRIEND SETTINGS
       match /friendSettings/{friendUid} {
 
-        allow read, delete: if owner(userId)
+        // `read` must allow listing the collection (needed to delete it with the account).
+        allow read: if owner(userId);
+        allow delete: if owner(userId)
           && friendUid != userId;
 
         allow create, update: if owner(userId)
@@ -338,7 +341,8 @@ service cloud.firestore {
           && request.resource.data.title is string
           && request.resource.data.joinedAt == request.time;
 
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if owner(userId);
       }
 
       // TODOS
@@ -398,7 +402,7 @@ service cloud.firestore {
           && request.resource.data.subjects.size() <= 40
           && request.resource.data.createdAt == resource.data.createdAt
           && request.resource.data.updatedAt == request.time;
-        allow delete: if owner(userId) && planId == 'current';
+        allow delete: if owner(userId);
       }
     }
 
@@ -489,20 +493,6 @@ service cloud.firestore {
           || request.resource.data.isPrivate is bool)
         && request.resource.data.updatedAt == request.time;
 
-      // Admin/owner study-time adjustments update only the dedicated balance counters.
-      allow update: if hasAdminPermission('add_time')
-        && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['studyTimeCreditSeconds', 'studyTimeCreditUpdatedAt'])
-        && request.resource.data.studyTimeCreditSeconds is int
-        && request.resource.data.studyTimeCreditSeconds >= 0
-        && request.resource.data.studyTimeCreditUpdatedAt == request.time;
-      allow update: if hasAdminPermission('deduct_time')
-        && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['studyTimePenaltySeconds', 'studyTimePenaltyUpdatedAt'])
-        && request.resource.data.studyTimePenaltySeconds is int
-        && request.resource.data.studyTimePenaltySeconds >= 0
-        && request.resource.data.studyTimePenaltyUpdatedAt == request.time;
-
       allow update: if hasAdminPermission('manage_bans')
         && request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['integrityScore', 'updatedAt'])
@@ -554,7 +544,8 @@ service cloud.firestore {
         && request.resource.data.studyTimeCreditSeconds >= 0
         && request.resource.data.studyTimeCreditUpdatedAt == request.time;
 
-      allow delete: if false;
+      // Members can delete their own public profile (account deletion).
+      allow delete: if owner(userId);
     }
 
     // MEMBER BLOCKS
@@ -653,7 +644,8 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if false;
+      allow delete: if signedIn()
+        && (resource.data.senderUid == request.auth.uid || resource.data.recipientUid == request.auth.uid);
     }
 
     // STUDY SESSIONS
@@ -779,8 +771,7 @@ service cloud.firestore {
         && request.time > resource.data.startedAt;
 
       allow delete: if signedIn()
-        && resource.data.uid == request.auth.uid
-        && resource.data.status == 'completed';
+        && resource.data.uid == request.auth.uid;
     }
 
     // LEAGUES
@@ -1844,7 +1835,7 @@ service cloud.firestore {
         && request.resource.data.status == 'new'
         && request.resource.data.createdAt == request.time;
 
-      allow read: if isFantzawyaAdmin();
+      allow read: if isFantzawyaAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
 
       allow update: if isFantzawyaAdmin()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reviewedBy', 'reviewedAt'])
@@ -1852,7 +1843,7 @@ service cloud.firestore {
         && request.resource.data.reviewedBy == request.auth.uid
         && request.resource.data.reviewedAt == request.time;
 
-      allow delete: if isFantzawyaAdmin();
+      allow delete: if isFantzawyaAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
     }
 
     match /activeSessions/{uid} {
@@ -1867,7 +1858,7 @@ service cloud.firestore {
         && request.resource.data.deviceLabel is string
         && request.resource.data.deviceLabel.size() <= 80
         && request.resource.data.claimedAt == request.time;
-      allow delete: if false;
+      allow delete: if signedIn() && request.auth.uid == uid;
     }
 
     match /userWarnings/{warningId} {
@@ -1992,8 +1983,8 @@ service cloud.firestore {
         )
       );
 
-      // Conversations are never deleted from the app.
-      allow delete: if false;
+      // Only the member can delete their own conversation (account deletion).
+      allow delete: if owner(chatId);
 
       match /messages/{messageId} {
         allow read: if owner(chatId) || isFantzawyaAdmin();
@@ -2039,7 +2030,8 @@ service cloud.firestore {
           );
 
         // Messages are permanent: no edits, no deletes.
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if owner(chatId);
       }
     }
 

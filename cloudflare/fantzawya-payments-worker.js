@@ -49,6 +49,13 @@ async function listPremiumAmong(request, env) {
     .bind(new Date().toISOString(), ...uids).all();
   return json({ premiumUids: (result.results || []).map(row => row.user_id) });
 }
+async function eraseMyPremiumData(env, uid) {
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM subscriptions WHERE user_id = ?").bind(uid),
+    env.DB.prepare("DELETE FROM ad_exemptions WHERE user_id = ?").bind(uid)
+  ]);
+  return json({ success: true });
+}
 async function requireOwner(request, env) {
   const user = await verifyFirebaseUser(request, env);
   if (!env.OWNER_UID || user.uid !== env.OWNER_UID) throw new Error("OWNER_ONLY");
@@ -178,6 +185,9 @@ export default {
 else if (request.method === "GET" && path === "/api/me/status") {
         const user = await verifyFirebaseUser(request, env);
         response = json({ success: true, ...(await getAdFreeStatus(user.uid, env)) });
+      } else if (request.method === "POST" && path === "/api/me/erase") {
+        const eraseUser = await verifyFirebaseUser(request, env);
+        response = await eraseMyPremiumData(env, eraseUser.uid);
       } else if (request.method === "POST" && path === "/api/premium/badges") {
         await verifyFirebaseUser(request, env);
         response = await listPremiumAmong(request, env);
