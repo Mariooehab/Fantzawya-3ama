@@ -48,14 +48,6 @@
         </div>
         <p class="hint">الزر ده مسؤول عن رسالة التنبيه فقط. مش هيقفل الموقع نهائيًا. لو عايز تقفل الموقع استخدم زر «إغلاق الموقع» الأول.</p>
       </section>
-      <section class="panel" id="studySessionsPanel">
-        <div class="panel-head"><h3>إدارة خدمة Study Sessions</h3><span class="tag">BUTTON 04 · SERVICE AVAILABILITY</span></div>
-        <div class="switchrow"><div><strong>إيقاف Study Sessions مؤقتًا</strong><small>يقفل تبويب Study Session لكل الأعضاء ويعرض رسالة إن الخدمة تحت التحديث، من غير ما يقفل باقي الموقع.</small></div><input id="studySessionsDisabled" type="checkbox"></div>
-        <div class="grid">
-          <div class="field full"><label for="studySessionsDisabledMessage">رسالة تظهر للأعضاء</label><textarea id="studySessionsDisabledMessage" maxlength="240" placeholder="خدمة Study Sessions تحت التحديث مؤقتًا لحين عودة قاعدة البيانات للعمل."></textarea></div>
-        </div>
-        <p class="hint">فعّل الزر عند استهلاك حد Firestore المجاني، وألغِ تفعيله بعد تجدد الحصة. التغيير بيظهر للأعضاء مباشرةً.</p>
-      </section>
       <section class="panel" id="updatePanel">
         <div class="panel-head"><h3>رسالة تحديثات الموقع</h3><span class="tag">BUTTON 03 · UPDATE ANNOUNCEMENT</span></div>
         <div class="switchrow"><div><strong>إظهار رسالة التحديثات</strong><small>يعرض نافذة إعلان التحديث للزوار. إيقاف الزر يخفي الرسالة فقط ولا يؤثر على فتح الموقع.</small></div><input id="webActive" type="checkbox"></div>
@@ -68,12 +60,12 @@
       </section>
       <div class="actions"><button class="btn save" id="saveBtn" type="submit">Save all settings</button><span id="saveStatus" class="status" aria-live="polite">Loading current settings…</span></div>
     </form>
-  <nav class="control-nav" id="controlNav" aria-label="Control Center sections"><a href="#stopPanel" data-icon="🛑">Maintenance</a><a href="#noticePanel" data-icon="⏰">Notice</a><a href="#studySessionsPanel" data-icon="📚">Study Sessions</a><a href="#updatePanel" data-icon="🚀">Updates</a></nav>
+  <nav class="control-nav" id="controlNav" aria-label="Control Center sections"><a href="#stopPanel" data-icon="🛑">Maintenance</a><a href="#noticePanel" data-icon="⏰">Notice</a><a href="#updatePanel" data-icon="🚀">Updates</a></nav>
   </main>
 
   <p class="foot">FANTZAWYA CONTROL · AUTHORIZED ADMIN ACCESS</p>
 </div>
-<script type="module" src="./control.js?v=20261221-study-service-switch"></script>
+<script type="module" src="./control.js"></script>
 <script src="./nav3d.js"></script>
 
 <script>

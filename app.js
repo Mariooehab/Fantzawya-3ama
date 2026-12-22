@@ -242,7 +242,6 @@ keepAboveFullscreen(maintenanceOverlay);
 keepAboveFullscreen(maintenanceNotice);
 
 let maintenanceModeActive = false;
-let studySessionServiceDisabled = false;
 let maintenanceModeUnsubscribe = null;
 let maintenanceScheduleTimer = null;
 let latestMaintenanceUpdate = {};
@@ -273,18 +272,6 @@ function renderMaintenanceMode(update = {}) {
     // Keep maintenance bypassed on localhost, while still allowing the scheduled notice to be previewed.
     maintenanceOverlay.hidden = isLocalDevelopment || !shouldStop;
     maintenanceModeActive = shouldStop && !isLocalDevelopment;
-
-    studySessionServiceDisabled = update.studySessionsDisabled === true;
-    document.querySelectorAll('[data-page="challenges"]').forEach(link => {
-        link.setAttribute("aria-disabled", studySessionServiceDisabled ? "true" : "false");
-        link.classList.toggle("is-service-disabled", studySessionServiceDisabled);
-    });
-    if (studySessionServiceDisabled && document.querySelector('.app-page.active[data-page="challenges"]')) {
-        showPage("overview");
-        showAppPopup(String(update.studySessionsDisabledMessage ||
-            "Study Sessions are temporarily unavailable while we wait for the database quota to reset."),
-            { title: "Study Sessions temporarily unavailable", okLabel: "GOT IT" });
-    }
 
     const noticeEnabled = update.scheduleNoticeEnabled === true;
     const noticeIsDue = noticeEnabled && hasSchedule && now < scheduledStop && !shouldStop;
@@ -440,12 +427,6 @@ if (window.Capacitor?.isNativePlatform?.()) {
 /* PAGE NAVIGATION */
 let supportChatController = null; // created near the admin panel code once every dependency exists
 function showPage(pageName) {
-    if (pageName === "challenges" && studySessionServiceDisabled) {
-        showAppPopup(String(latestMaintenanceUpdate.studySessionsDisabledMessage ||
-            "Study Sessions are temporarily unavailable while we wait for the database quota to reset."),
-            { title: "Study Sessions temporarily unavailable", okLabel: "GOT IT" });
-        pageName = "overview";
-    }
     const validPages = ["overview", "study", "prayers", "exams", "challenges", "leaderboard", "friends", "blocks", "league", "todo", "backlog", "profile", "help", "admin"];
     const canOpenPrayerPage = pageName !== "prayers" || currentProfile?.religion === "muslim";
     const canOpenAdminPage = pageName !== "admin" || ["owner", "owner_wife", "admin", "custom_admin"].includes(fantzawyaAdminRole);
@@ -1288,6 +1269,56 @@ async function waitForPremiumVerdict(uid) {
     for (let i = 0; i < 120 && premiumStatusKnownUid !== uid; i += 1) await new Promise(resolve => setTimeout(resolve, 50));
     return premiumState.uid === uid && premiumState.active;
 }
+
+/* PROFILE TABS: the long profile page is split into sections shown one at a time. */
+function initProfileTabs() {
+    const bar = document.getElementById("profileTabs");
+    if (!bar || document.getElementById("profileTabsStyles")) return;
+    const style = document.createElement("style");
+    style.id = "profileTabsStyles";
+    style.textContent = `
+        #page-profile [data-profile-tab][hidden]{display:none!important}
+        .profile-tabs{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 10px;margin:0 0 14px;scrollbar-width:thin}
+        .profile-tab{flex:0 0 auto;padding:9px 16px;border-radius:999px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.05);color:inherit;font:inherit;font-weight:700;font-size:.88rem;cursor:pointer;white-space:nowrap}
+        .profile-tab:hover{background:rgba(255,255,255,.1)}
+        .profile-tab.active{background:#22d3ee;border-color:#22d3ee;color:#06121a}
+    `;
+    document.head.append(style);
+    const card = document.querySelector("#page-profile .profile-glass-card");
+    if (card) {
+        // These blocks sit inside the hero/overview markup; lift them out so each tab can show them alone.
+        const lift = [
+            [".profile-session-history", "history"],
+            [".profile-study-reset", "history"],
+            ["#premiumHub", "premium"],
+            [".profile-history-visibility-control", "edit"],
+            [".leaderboard-visibility-control", "edit"]
+        ];
+        const edit = card.querySelector(".profile-edit");
+        lift.forEach(([selector, tab]) => {
+            card.querySelectorAll(selector).forEach(node => {
+                node.setAttribute("data-profile-tab", tab);
+                if (node.parentElement !== card) card.insertBefore(node, tab === "edit" ? edit : null);
+            });
+        });
+        [...card.children].forEach(child => {
+            if (!child.hasAttribute("data-profile-tab")) child.setAttribute("data-profile-tab", "overview");
+        });
+    }
+    const tabs = [...bar.querySelectorAll("[data-profile-tab-btn]")];
+    const panes = [...document.querySelectorAll("#page-profile [data-profile-tab]")];
+    const select = name => {
+        tabs.forEach(tab => {
+            const active = tab.dataset.profileTabBtn === name;
+            tab.classList.toggle("active", active);
+            tab.setAttribute("aria-selected", String(active));
+        });
+        panes.forEach(pane => { pane.hidden = pane.dataset.profileTab !== name; });
+    };
+    tabs.forEach(tab => tab.addEventListener("click", () => select(tab.dataset.profileTabBtn)));
+    select("overview");
+}
+initProfileTabs();
 
 /* SINGLE ACTIVE SESSION: only the device that logged in last stays signed in. */
 let pendingSessionClaim = false;
@@ -4783,6 +4814,55 @@ function resumeStudySession() {
     startTimerTicker();
 }
 
+// Saves a finished session. The Firestore rule compares duration + paused time with the SERVER's elapsed time,
+// so a device clock that jumped forward (or a slightly long local count) can make a valid save fail with
+// "permission-denied". We diagnose that case and retry with a slightly smaller duration instead of losing the session.
+async function commitFinishedSession(session, elapsedSeconds, pausedSeconds, uid) {
+    const ref = doc(db, "studySessions", session.id);
+    const payload = seconds => ({
+        endedAt: serverTimestamp(),
+        status: "completed",
+        durationSeconds: seconds,
+        plannedSeconds: ["countdown", "until"].includes(session.mode) ? session.plannedSeconds : 0,
+        pausedSeconds
+    });
+    try {
+        await updateDoc(ref, payload(elapsedSeconds));
+        return elapsedSeconds;
+    } catch (error) {
+        if (error?.code !== "permission-denied") throw error;
+        let snap = null;
+        try { snap = await getDoc(ref); } catch (readError) { throw error; }
+        if (!snap.exists() || snap.data()?.uid !== uid) {
+            localStorage.removeItem(getTimerStorageKey(uid));
+            activeSession = null;
+            const lost = new Error("This session record no longer exists on the server, so it could not be saved. Press RESET and start a new session.");
+            lost.code = "session-missing";
+            throw lost;
+        }
+        if (snap.data()?.status && snap.data().status !== "active") {
+            localStorage.removeItem(getTimerStorageKey(uid));
+            activeSession = null;
+            const done = new Error("This session was already saved earlier. Press RESET to continue.");
+            done.code = "session-closed";
+            throw done;
+        }
+        // Record is open and ours: the only remaining client-side cause is the time check. Retry with a safety margin.
+        const margins = [Math.max(5, Math.ceil(elapsedSeconds * 0.01)), Math.max(30, Math.ceil(elapsedSeconds * 0.03)), Math.max(120, Math.ceil(elapsedSeconds * 0.1))];
+        for (const margin of margins) {
+            const seconds = elapsedSeconds - margin;
+            if (seconds < 1) break;
+            try {
+                await updateDoc(ref, payload(seconds));
+                return seconds;
+            } catch (retryError) {
+                if (retryError?.code !== "permission-denied") throw retryError;
+            }
+        }
+        throw error;
+    }
+}
+
 async function finishStudySession() {
     if (prayerReminderIsPending()) {
         setTimerMessage("Confirm the prayer reminder before finishing this session.", true);
@@ -4817,13 +4897,7 @@ async function finishStudySession() {
     setTimerMessage("Saving your study session...");
 
     try {
-        await updateDoc(doc(db, "studySessions", session.id), {
-            endedAt: serverTimestamp(),
-            status: "completed",
-            durationSeconds: elapsedSeconds,
-            plannedSeconds: ["countdown", "until"].includes(session.mode) ? session.plannedSeconds : 0,
-            pausedSeconds
-        });
+        const savedSeconds = await commitFinishedSession(session, elapsedSeconds, pausedSeconds, user.uid);
 
         localStorage.removeItem(getTimerStorageKey(user.uid));
         activeSession = null;
@@ -4831,10 +4905,10 @@ async function finishStudySession() {
         renderTimerControls();
         timerState.textContent = "SESSION COMPLETED";
         studyTimerSection.classList.remove("is-break");
-        timerDisplay.textContent = formatDuration(elapsedSeconds);
+        timerDisplay.textContent = formatDuration(savedSeconds);
         timerProgress.style.setProperty("--progress", "100%");
         timerModeCaption.textContent = "COMPLETED STUDY TIME";
-        setTimerMessage(`Session finished. Saved ${formatStudyTotal(elapsedSeconds)} of study time; breaks were excluded.`);
+        setTimerMessage(`Session finished. Saved ${formatStudyTotal(savedSeconds)} of study time; breaks were excluded.`);
 
         await loadStudyStats(user.uid);
         await loadCommunityFeatures(user.uid);
@@ -4847,6 +4921,14 @@ async function finishStudySession() {
         timerSetup.hidden = false;
     } catch (error) {
         console.error("Could not finish study session:", error);
+        if (error?.code === "session-missing" || error?.code === "session-closed") {
+            activeSession = null;
+            finishingSession = false;
+            renderTimerControls();
+            timerSetup.hidden = false;
+            setTimerMessage(error.message, true);
+            return;
+        }
         session.status = session.statusBeforeSaving || "running";
         if (session.status === "running") session.phaseStartedAtMs = Date.now();
         activeSession = session;
@@ -5742,7 +5824,6 @@ async function respondStudyInvite(inviteId, roomId, accept, button = null) {
               }
             }
 
-            try { localStorage.setItem(`fantzawya:study-room-joined-at:${uid}:${roomId}`, String(Date.now())); } catch {}
             await openStudyRoom(roomId);
 
         } else {
@@ -5794,19 +5875,7 @@ async function openStudyRoom(roomId){
             return;
         }
         const previous = activeStudyRoomData;
-        const serverRoomData = snapshot.data();
-        const localStopKey = studyRoomLocalStopKey(roomId, uid);
-        const locallyStopped = (() => { try { return localStorage.getItem(localStopKey) === "1"; } catch { return false; } })();
-        activeStudyRoomData = {
-            id: snapshot.id,
-            ...serverRoomData,
-            ...(locallyStopped && serverRoomData.status !== "completed"
-                ? { status: "ending", localStopPending: true }
-                : {})
-        };
-        if (activeStudyRoomData.status === "active" || activeStudyRoomData.status === "ending" || activeStudyRoomData.status === "completed") {
-            persistStudyRoomLocalTime(activeStudyRoomData);
-        }
+        activeStudyRoomData = { id: snapshot.id, ...snapshot.data() };
         if (previous && (Number(activeStudyRoomData.participantEventRevision) || 0) >
             (Number(previous.participantEventRevision) || 0)) {
             activeStudyRoomNotice = activeStudyRoomData.lastParticipantEvent?.action === "kicked"
@@ -5838,8 +5907,7 @@ async function openStudyRoom(roomId){
     if (uid) {
         studyRoomChatUnsubscribe = onSnapshot(query(
             collection(db, "studyRooms", roomId, "messages"),
-            orderBy("createdAt", "desc"),
-            limit(30)
+            orderBy("createdAt", "asc")
         ), snapshot => {
             if (activeStudyRoomId !== roomId || auth.currentUser?.uid !== uid) return;
             renderStudyRoomChat(snapshot.docs);
@@ -5861,60 +5929,6 @@ async function openStudyRoom(roomId){
             showAppPopup(`The host removed you from “${roomName}”. You no longer have access to this active session.`);
         }, error => console.error("Study Session removal notice sync failed:", error));
     }
-}
-
-function studyRoomLocalTimeKey(roomId, uid = auth.currentUser?.uid) {
-    return `fantzawya:study-room-pending-time:${uid || "unknown"}:${roomId}`;
-}
-function readStudyRoomLocalTime(roomId, uid = auth.currentUser?.uid) {
-    try {
-        const raw = localStorage.getItem(studyRoomLocalTimeKey(roomId, uid));
-        return raw ? JSON.parse(raw) : null;
-    } catch { return null; }
-}
-function persistStudyRoomLocalTime(room, uid = auth.currentUser?.uid, endMillis = Date.now()) {
-    if (!room?.id || !uid || room.status !== "active" && room.status !== "ending" && room.status !== "completed") return;
-    const roomStartedAt = studyRoomTimestampMillis(room.startedAt);
-    if (!roomStartedAt) return;
-    const isCreator = uid === (room.createdByUid || room.ownerUid);
-    const localJoinKey = `fantzawya:study-room-joined-at:${uid}:${room.id}`;
-    let localJoinMillis = 0;
-    try { localJoinMillis = Number(localStorage.getItem(localJoinKey)) || 0; } catch {}
-    const participantStartedAt = isCreator ? roomStartedAt : Math.max(roomStartedAt, localJoinMillis || roomStartedAt);
-    let effectiveEnd = Number(endMillis) || Date.now();
-    if (room.status === "ending" || room.status === "completed") {
-        effectiveEnd = studyRoomTimestampMillis(room.endRequestedAt || room.endedAt) || effectiveEnd;
-    }
-    if (room.mode === "countdown") effectiveEnd = Math.min(effectiveEnd, roomStartedAt + Math.max(0, Number(room.durationSeconds) || 0) * 1000);
-    if (room.mode === "until") {
-        const target = studyRoomTimestampMillis(room.targetEndAt);
-        if (target) effectiveEnd = Math.min(effectiveEnd, target);
-    }
-    const durationSeconds = Math.max(0, Math.floor((effectiveEnd - participantStartedAt) / 1000));
-    try {
-        localStorage.setItem(studyRoomLocalTimeKey(room.id, uid), JSON.stringify({
-            roomId: room.id, uid, durationSeconds, mode: room.mode,
-            startedAtMillis: participantStartedAt, endedAtMillis: effectiveEnd,
-            savedAtMillis: Date.now(), status: room.status
-        }));
-    } catch (error) {
-        console.warn("Could not cache Study Session time locally:", error);
-    }
-}
-function clearStudyRoomLocalTime(roomId, uid = auth.currentUser?.uid) {
-    try {
-        localStorage.removeItem(studyRoomLocalTimeKey(roomId, uid));
-        localStorage.removeItem(`fantzawya:study-room-joined-at:${uid || "unknown"}:${roomId}`);
-    } catch {}
-}
-function studyRoomLocalStopKey(roomId, uid = auth.currentUser?.uid) {
-    return `fantzawya:study-room-local-stop:${uid || "unknown"}:${roomId}`;
-}
-function clearStudyRoomLocalStop(roomId, uid = auth.currentUser?.uid) {
-    try { localStorage.removeItem(studyRoomLocalStopKey(roomId, uid)); } catch {}
-}
-function persistStudyRoomLocalStop(roomId, uid = auth.currentUser?.uid) {
-    try { localStorage.setItem(studyRoomLocalStopKey(roomId, uid), "1"); } catch {}
 }
 
 function stopStudyRoomTicker() {
@@ -6110,9 +6124,6 @@ if (addRoomFriendsBtn) addRoomFriendsBtn.addEventListener("click", async () => {
 function tickStudyRoom(){
     const room = activeStudyRoomData;
     if (!room) { stopStudyRoomTicker(); return; }
-    if (room.status === "active" || room.status === "ending" || room.status === "completed") {
-        persistStudyRoomLocalTime(room);
-    }
     const clock = document.getElementById("studyLiveClock");
     const subtext = document.getElementById("studyLiveSubtext");
     if (room.status === "waiting") {
@@ -6192,9 +6203,6 @@ async function endStudyRoom(auto){
     }
 
     const roomId = room.id;
-    const uid = auth.currentUser?.uid;
-    const roomRef = doc(db, "studyRooms", roomId);
-    let endRequestCommitted = room.status === "ending";
     studyRoomActionPending = true;
     if (room.status === "active") {
         activeStudyRoomData = { ...room, status: "ending", endRequestedAt: new Date(), autoEnded: auto };
@@ -6202,59 +6210,42 @@ async function endStudyRoom(auto){
     }
     document.getElementById("studyLiveSubtext").textContent = "Saving final session time…";
     try {
-        if (!endRequestCommitted) {
-            try {
-                await runTransaction(db, async transaction => {
-                    const snapshot = await transaction.get(roomRef);
-                    if (!snapshot.exists()) throw new Error("This Study Session no longer exists.");
-                    const latest = snapshot.data();
-                    if (latest.status === "ending" || latest.status === "completed") return;
-                    if (latest.ownerUid !== uid || latest.status !== "active") {
-                        throw new Error("Only the host can end an active Study Session.");
-                    }
-                    transaction.update(roomRef, {
-                        status: "ending",
-                        endRequestedAt: serverTimestamp(),
-                        autoEnded: auto
-                    });
-                });
-                endRequestCommitted = true;
-            } catch (error) {
-                // Direct update avoids the transaction's read when the free read quota is exhausted.
-                if (error?.code !== "resource-exhausted") throw error;
-                await updateDoc(roomRef, {
-                    status: "ending",
-                    endRequestedAt: serverTimestamp(),
-                    autoEnded: auto
-                });
-                endRequestCommitted = true;
-                activeStudyRoomData = { ...activeStudyRoomData, status: "ending", localStopPending: true };
-                persistStudyRoomLocalStop(roomId, uid);
-                throw error;
+        await runTransaction(db, async transaction => {
+            const roomRef = doc(db, "studyRooms", roomId);
+            const snapshot = await transaction.get(roomRef);
+            if (!snapshot.exists()) throw new Error("This Study Session no longer exists.");
+            const latest = snapshot.data();
+            if (latest.status === "ending" || latest.status === "completed") return;
+            if (latest.ownerUid !== auth.currentUser?.uid || latest.status !== "active") {
+                throw new Error("Only the host can end an active Study Session.");
             }
-        }
-
+            transaction.update(roomRef, {
+                status: "ending",
+                endRequestedAt: serverTimestamp(),
+                autoEnded: auto
+            });
+        });
         const finalized = await runTransaction(db, async transaction => {
+            const roomRef = doc(db, "studyRooms", roomId);
             const snapshot = await transaction.get(roomRef);
             if (!snapshot.exists()) throw new Error("This Study Session no longer exists.");
             const latest = snapshot.data();
             if (latest.status === "completed") return latest;
-            if (latest.ownerUid !== uid || latest.status !== "ending" || !latest.endRequestedAt) {
+            if (latest.ownerUid !== auth.currentUser?.uid || latest.status !== "ending" || !latest.endRequestedAt) {
                 throw new Error("The Study Session is not ready to be finalized.");
             }
             const finalSeconds = studyRoomElapsedSeconds(latest, latest.endRequestedAt);
             transaction.update(roomRef, {
                 status: "completed",
                 endedAt: latest.endRequestedAt,
-                finalSeconds
+                finalSeconds,
+                autoEnded: latest.autoEnded === true
             });
-            return { ...latest, status: "completed", endedAt: latest.endRequestedAt, finalSeconds };
+            return { ...latest, status: "completed", endedAt: latest.endRequestedAt, finalSeconds, autoEnded: latest.autoEnded === true };
         });
-        clearStudyRoomLocalStop(roomId, uid);
-        if (activeStudyRoomId === roomId && activeStudyRoomData) persistStudyRoomLocalTime({ ...activeStudyRoomData, ...finalized }, uid, studyRoomTimestampMillis(finalized.endedAt) || Date.now());
         if (activeStudyRoomId === roomId && activeStudyRoomData?.status !== "completed") {
             activeStudyRoomData = { ...activeStudyRoomData, ...finalized };
-            if ((activeStudyRoomData.memberUids || []).includes(uid)) {
+            if ((activeStudyRoomData.memberUids || []).includes(auth.currentUser?.uid)) {
                 saveStudyRoomCompletion(roomId).catch(error => {
                     console.error("Could not save Study Session completion:", error);
                 });
@@ -6266,21 +6257,11 @@ async function endStudyRoom(auto){
         }
     } catch (error) {
         console.error("Could not end Study Session:", error);
-        if (error?.code === "resource-exhausted" && endRequestCommitted) {
-            persistStudyRoomLocalStop(roomId, uid);
-            activeStudyRoomData = { ...activeStudyRoomData, status: "ending", localStopPending: true };
-            activeStudyRoomUnsubscribe?.();
-            studyRoomChatUnsubscribe?.();
-            activeStudyRoomRemovalUnsubscribe?.();
-            activeStudyRoomUnsubscribe = null;
-            studyRoomChatUnsubscribe = null;
-            activeStudyRoomRemovalUnsubscribe = null;
-        }
         if (activeStudyRoomId === roomId && activeStudyRoomData) {
             renderStudyRoom();
             showAppPopup(
                 activeStudyRoomData.status === "ending"
-                    ? `The timer is stopped for everyone. Final statistics are waiting for Firestore quota to reset. Use RETRY SAVE later. (${studyRoomActionError(error, "end")})`
+                    ? `The timer is stopped, but saving the final session time did not finish: ${studyRoomActionError(error, "end")} Use RETRY SAVE when the connection is available.`
                     : studyRoomActionError(error, "end"),
                 { error: true }
             );
@@ -6291,6 +6272,7 @@ async function endStudyRoom(auto){
         if (activeStudyRoomId === roomId && activeStudyRoomData) renderStudyRoom();
     }
 }
+
 
 function closeActiveStudyRoom(){
     if (studyRoomChatUnsubscribe) studyRoomChatUnsubscribe();
@@ -6377,7 +6359,6 @@ async function saveStudyRoomCompletion(roomId) {
             completedAt: room.endedAt
         });
     });
-    clearStudyRoomLocalTime(roomId, uid);
 }
 
 
