@@ -187,6 +187,8 @@ $("settingsForm").addEventListener("submit", async event => {
 
   const payload = {
     stop: $("stop").checked,
+    studySessionsDisabled: $("studySessionsDisabled").checked,
+    studySessionsDisabledMessage: $("studySessionsDisabledMessage").value.trim() || "جلسات المذاكرة تحت الصيانة حاليًا. تقدر تستخدم Study Timer لحد ما الخدمة ترجع.",
     stopTitle: $("stopTitle").value.trim() || "Fantzawya 3ama",
     stopMessage: $("stopMessage").value.trim() || "الموقع متوقف مؤقتًا لإجراء تحديثات وتحسينات على النظام.",
     stopEstimatedTime: $("stopEstimatedTime").value.trim(),
