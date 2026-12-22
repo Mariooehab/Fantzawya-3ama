@@ -242,6 +242,8 @@ keepAboveFullscreen(maintenanceOverlay);
 keepAboveFullscreen(maintenanceNotice);
 
 let maintenanceModeActive = false;
+let studySessionsDisabled = false;
+let studySessionsDisabledMessage = "جلسات المذاكرة تحت الصيانة حاليًا. تقدر تستخدم Study Timer لحد ما الخدمة ترجع.";
 let maintenanceModeUnsubscribe = null;
 let maintenanceScheduleTimer = null;
 let latestMaintenanceUpdate = {};
@@ -249,6 +251,13 @@ let maintenanceNoticeDismissedFor = "";
 
 function renderMaintenanceMode(update = {}) {
     latestMaintenanceUpdate = update || {};
+    const wasStudySessionsDisabled = studySessionsDisabled;
+    studySessionsDisabled = update.studySessionsDisabled === true;
+    studySessionsDisabledMessage = String(update.studySessionsDisabledMessage || "جلسات المذاكرة تحت الصيانة حاليًا. تقدر تستخدم Study Timer لحد ما الخدمة ترجع.").trim();
+    if (studySessionsDisabled && !wasStudySessionsDisabled && document.querySelector('.app-page.active')?.dataset.page === "challenges") {
+        showPage("overview");
+        showAppPopup(studySessionsDisabledMessage, { error: true });
+    }
     const now = Date.now();
     const scheduledStop = update.scheduledStopAt ? new Date(update.scheduledStopAt).getTime() : NaN;
     const leadMinutes = Math.max(0, Number(update.scheduleNoticeLeadMinutes ?? 30) || 0);
@@ -430,6 +439,10 @@ function showPage(pageName) {
     const validPages = ["overview", "study", "prayers", "exams", "challenges", "leaderboard", "friends", "blocks", "league", "todo", "backlog", "profile", "help", "admin"];
     const canOpenPrayerPage = pageName !== "prayers" || currentProfile?.religion === "muslim";
     const canOpenAdminPage = pageName !== "admin" || ["owner", "owner_wife", "admin", "custom_admin"].includes(fantzawyaAdminRole);
+    if (pageName === "challenges" && studySessionsDisabled) {
+        pageName = "overview";
+        showAppPopup(studySessionsDisabledMessage, { error: true });
+    }
     const selected = validPages.includes(pageName) && canOpenPrayerPage && canOpenAdminPage ? pageName : "overview";
     document.querySelectorAll(".app-page").forEach(page => page.classList.toggle("active", page.dataset.page === selected));
     document.querySelectorAll("[data-page]").forEach(link => link.classList.toggle("active", link.dataset.page === selected));
@@ -5701,6 +5714,7 @@ async function sendMoreStudyRoomInvites() {
     }
 }
 async function createStudyRoom(){
+    if (studySessionsDisabled) { showAppPopup(studySessionsDisabledMessage, { error: true }); return; }
     const user=auth.currentUser, status=document.getElementById("studyRoomCreateStatus"), btn=createStudyRoomBtn;
     const name=document.getElementById("studyRoomName").value.trim() || "Group Study Session";
     const mode=document.getElementById("studyRoomMode").value;
@@ -5721,6 +5735,7 @@ async function createStudyRoom(){
 }
 
 async function respondStudyInvite(inviteId, roomId, accept, button = null) {
+    if (accept && studySessionsDisabled) { showAppPopup(studySessionsDisabledMessage, { error: true }); return; }
     const originalText = button?.textContent;
 
     if (accept && button) {
@@ -5853,6 +5868,7 @@ async function respondStudyInvite(inviteId, roomId, accept, button = null) {
 }
 
 async function openStudyRoom(roomId){
+    if (studySessionsDisabled) { showAppPopup(studySessionsDisabledMessage, { error: true }); return; }
     const uid = auth.currentUser?.uid;
     if (!uid) return;
     if (activeStudyRoomUnsubscribe) activeStudyRoomUnsubscribe();
