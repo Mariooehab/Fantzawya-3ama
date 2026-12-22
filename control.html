@@ -58,9 +58,16 @@
         </div>
         <p class="hint">الزر ده مسؤول عن رسالة التحديثات فقط. مش بيقفل الموقع ومش بيأثر على رسالة التنبيه المجدولة.</p>
       </section>
+      <section class="panel" id="studySessionsPanel">
+        <div class="panel-head"><h3>Study Sessions</h3><span class="tag">BUTTON 04 · SERVICE CONTROL</span></div>
+        <div class="switchrow"><div><strong>إيقاف جلسات المذاكرة</strong><small>يمنع إنشاء غرف جديدة وقبول الدعوات وفتح جلسات المذاكرة. مؤقت المذاكرة العادي يفضل شغال.</small></div><input id="studySessionsDisabled" type="checkbox"></div>
+        <div class="grid">
+          <div class="field full"><label for="studySessionsDisabledMessage">رسالة الصيانة</label><textarea id="studySessionsDisabledMessage" maxlength="500" placeholder="جلسات المذاكرة تحت الصيانة حاليًا..."></textarea></div>
+        </div>
+      </section>
       <div class="actions"><button class="btn save" id="saveBtn" type="submit">Save all settings</button><span id="saveStatus" class="status" aria-live="polite">Loading current settings…</span></div>
     </form>
-  <nav class="control-nav" id="controlNav" aria-label="Control Center sections"><a href="#stopPanel" data-icon="🛑">Maintenance</a><a href="#noticePanel" data-icon="⏰">Notice</a><a href="#updatePanel" data-icon="🚀">Updates</a></nav>
+  <nav class="control-nav" id="controlNav" aria-label="Control Center sections"><a href="#stopPanel" data-icon="🛑">Maintenance</a><a href="#noticePanel" data-icon="⏰">Notice</a><a href="#updatePanel" data-icon="🚀">Updates</a><a href="#studySessionsPanel" data-icon="📚">Study Sessions</a></nav>
   </main>
 
   <p class="foot">FANTZAWYA CONTROL · AUTHORIZED ADMIN ACCESS</p>
