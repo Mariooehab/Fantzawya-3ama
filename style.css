@@ -490,6 +490,7 @@ select[multiple] {
     font-weight: 900;
     letter-spacing: -1.5px;
     line-height: 1.05;
+    text-align: center;
 }
 
 .subtitle {
@@ -498,6 +499,7 @@ select[multiple] {
     font-size: 11px;
     font-weight: 700;
     letter-spacing: 3px;
+    text-align: center;
 }
 
 .tabs {
@@ -562,6 +564,7 @@ form {
     font-size: 13px;
     font-weight: 600;
     overflow-wrap: anywhere;
+    text-align: center;
 }
 
 .footer-text {
@@ -576,11 +579,13 @@ form {
 }
 
 .dev-text {
+    display: block;
     color: #d1f1de;
     font-size: 13px;
     font-weight: 800;
-    margin-top: 10px;
+    margin: 10px auto 0;
     text-align: center;
+    text-decoration: none;
 }
 
 /* =====================================================================
