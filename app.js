@@ -3567,14 +3567,15 @@ async function loadFriends(uid) {
     try {
         const requestQueries = [
             ["incoming pending", query(collection(db, "friendRequests"), where("recipientUid", "==", uid), where("status", "==", "pending"))],
-            ["outgoing pending", query(collection(db, "friendRequests"), where("senderUid", "==", uid), where("status", "==", "pending"))],
-            ["incoming accepted", query(collection(db, "friendRequests"), where("recipientUid", "==", uid), where("status", "==", "accepted"))],
-            ["outgoing accepted", query(collection(db, "friendRequests"), where("senderUid", "==", uid), where("status", "==", "accepted"))]
+            ["outgoing pending", query(collection(db, "friendRequests"), where("senderUid", "==", uid), where("status", "==", "pending"))]
         ];
-        const [incoming, outgoing, acceptedA, acceptedB] = await Promise.all(requestQueries.map(async ([name, requestQuery]) => {
-            return runFirestoreOperation(`query friendRequests (${name}, current user is filtered as recipientUid or senderUid)`,
-                () => getDocs(requestQuery));
-        }));
+        const [incoming, outgoing, acceptedA, acceptedB] = await Promise.all([
+            ...requestQueries.map(([name, requestQuery]) =>
+                runFirestoreOperation(`query friendRequests (${name}, current user is filtered as recipientUid or senderUid)`,
+                    () => getDocs(requestQuery))),
+            getAcceptedFriendRequests("recipientUid", uid),
+            getAcceptedFriendRequests("senderUid", uid)
+        ]);
         if (auth.currentUser?.uid !== uid) return;
         requestsList.replaceChildren();
         const requestDocs = [...incoming.docs.map(d => ({ doc: d, incoming: true })), ...outgoing.docs.map(d => ({ doc: d, incoming: false }))];
@@ -3609,7 +3610,7 @@ async function loadFriends(uid) {
         if (!friendUids.length) friendsList.textContent = "No friends yet. Search for a username to add someone!";
         const publicProfiles = await Promise.all(friendUids.map(friendUid =>
             runFirestoreOperation("read publicProfiles/{friendUid} for Friends",
-                () => getDoc(doc(db, "publicProfiles", friendUid)))));
+                () => getFriendProfile(friendUid))));
         const favoriteSnapshots = await Promise.all(friendUids.map(friendUid =>
             runFirestoreOperation("read users/{uid}/friendSettings/{friendUid}",
                 () => getDoc(doc(db, "users", uid, "friendSettings", friendUid)))));
@@ -5214,24 +5215,51 @@ function ensureStudyStatsDayRefresh(uid, timeZone) {
 const liveStudyQueries = new Map();
 
 function liveStudyQuery(name, uid) {
-    const key = `${name}/${uid}`;
+    return liveQuery(`${name}/${uid}`, () => query(collection(db, name), where("uid", "==", uid)));
+}
+
+function liveQuery(key, makeQuery) {
     let entry = liveStudyQueries.get(key);
     if (entry) return entry;
     entry = { snapshot: null, callbacks: new Set() };
     liveStudyQueries.set(key, entry);
     entry.ready = new Promise((resolve, reject) => {
-        entry.unsubscribe = onSnapshot(query(collection(db, name), where("uid", "==", uid)), snapshot => {
+        entry.unsubscribe = onSnapshot(makeQuery(), snapshot => {
             entry.snapshot = snapshot;
             resolve();
             entry.callbacks.forEach(callback => callback());
         }, error => {
-            console.error(`Live ${name} listener failed:`, error);
+            console.error(`Live listener ${key} failed:`, error);
             liveStudyQueries.delete(key); // the next request attaches a fresh listener
             reject(error);
         });
     });
     entry.ready.catch(() => {});
     return entry;
+}
+
+async function getLiveDocs(key, makeQuery) {
+    const entry = liveQuery(key, makeQuery);
+    await entry.ready;
+    return entry.snapshot;
+}
+
+/* Accepted friendships, shared by the Friends page and Study Rooms. field: "senderUid" | "recipientUid" */
+function getAcceptedFriendRequests(field, uid) {
+    return getLiveDocs(`friends/${field}/${uid}`,
+        () => query(collection(db, "friendRequests"), where(field, "==", uid), where("status", "==", "accepted")));
+}
+
+const friendProfileCache = new Map(); // uid -> { at, promise }
+const FRIEND_PROFILE_CACHE_MS = 5 * 60 * 1000;
+
+function getFriendProfile(uid) {
+    const cached = friendProfileCache.get(uid);
+    if (cached && Date.now() - cached.at < FRIEND_PROFILE_CACHE_MS) return cached.promise;
+    const promise = getDoc(doc(db, "publicProfiles", uid));
+    friendProfileCache.set(uid, { at: Date.now(), promise });
+    promise.catch(() => friendProfileCache.delete(uid));
+    return promise;
 }
 
 async function getLiveStudyDocs(name, uid) {
@@ -5250,6 +5278,7 @@ function subscribeLiveStudyDocs(name, uid, callback) {
 function stopLiveStudyQueries() {
     liveStudyQueries.forEach(entry => entry.unsubscribe?.());
     liveStudyQueries.clear();
+    friendProfileCache.clear();
 }
 
 async function fetchStudyRecords(uid) {
@@ -5481,12 +5510,12 @@ async function loadStudyFriends(uid) {
     try {
         const [a, b] = await Promise.all([
             runFirestoreOperation("query accepted friendRequests sent by the current user for Study Rooms", () =>
-                getDocs(query(collection(db, "friendRequests"), where("senderUid", "==", uid), where("status", "==", "accepted")))),
+                getAcceptedFriendRequests("senderUid", uid)),
             runFirestoreOperation("query accepted friendRequests received by the current user for Study Rooms", () =>
-                getDocs(query(collection(db, "friendRequests"), where("recipientUid", "==", uid), where("status", "==", "accepted"))))
+                getAcceptedFriendRequests("recipientUid", uid))
         ]);
         const ids = [...new Set([...a.docs, ...b.docs].map(d => d.data().senderUid === uid ? d.data().recipientUid : d.data().senderUid))];
-        const profiles = await Promise.all(ids.map(id => getDoc(doc(db, "publicProfiles", id))));
+        const profiles = await Promise.all(ids.map(getFriendProfile));
         studyFriendsCache = profiles.filter(x => x.exists()).map(x => ({ uid: x.id, ...x.data() }));
         const addSelect = document.getElementById("studyRoomAddFriends");
         [select, addSelect].filter(Boolean).forEach(target => target.replaceChildren());
@@ -7770,6 +7799,15 @@ async function addLeagueTask() {
     } catch (error) { appAlert(`Could not add task: ${error.code || error.message}`); }
 }
 
+const LEAGUE_RANKING_CACHE_MS = 10 * 60 * 1000;
+
+function renderLeagueRanking(list, ranked, ownerUids, adminUids, rankingFromZero) {
+        list.replaceChildren();
+        ranked.forEach((member, i) => { const row = document.createElement("div"); row.className = "friend-list-row"; const name = document.createElement("strong"); name.textContent = `${i+1}. ${member.username}${member.uid === auth.currentUser.uid ? " (YOU)" : ""}`; if (ownerUids.has(member.uid)) appendOwnerTag(name, "👑 OWNER"); else if (adminUids.has(member.uid)) appendOwnerTag(name, "🛡️ ADMIN", "admin-tag"); const time = document.createElement("small"); time.textContent = `${formatStudyDuration(member.stats.totalSeconds)} total · ${member.stats.completedSessions} sessions · ${member.stats.studyDays} study days`; time.title = rankingFromZero
+            ? "Actual completed study sessions since this member joined. Admin-added time and profile-level adjustments are excluded; profile totals are unchanged."
+            : "All-time completed study sessions, including profile-level admin time adjustments."; row.append(name,time); list.append(row); });
+}
+
 async function loadLeagueRanking() {
     const list = document.getElementById("leagueRankingList");
     if (!activeLeagueData || !list) return;
@@ -7779,6 +7817,16 @@ async function loadLeagueRanking() {
         const blockedUids = await getBlockedMemberUids(auth.currentUser.uid);
         blockedUids.forEach(uid => members.delete(uid));
         const memberUids = [...members.keys()];
+        const cacheKey = `fantzawya.league.v1.${auth.currentUser.uid}.${activeLeagueId}`;
+        const signature = JSON.stringify([[...memberUids].sort(), activeLeagueData.rankingFromZero === true]);
+        const rankingFromZero = activeLeagueData.rankingFromZero === true;
+        try {
+            const cached = JSON.parse(localStorage.getItem(cacheKey));
+            if (cached && cached.signature === signature && Date.now() - cached.builtAt < LEAGUE_RANKING_CACHE_MS) {
+                renderLeagueRanking(list, cached.ranked, new Set(cached.ownerUids), new Set(cached.adminUids), rankingFromZero);
+                return;
+            }
+        } catch {}
         // Restrict both activity reads to this league's members. Reading the
         // entire studySessions collection here caused unnecessary reads that
         // grew with every user's activity across the app.
@@ -7850,10 +7898,18 @@ async function loadLeagueRanking() {
             }
         });
         const ranked = [...members.values()].sort((a,b) => b.stats.totalSeconds-a.stats.totalSeconds || a.username.localeCompare(b.username));
-        list.replaceChildren();
-        ranked.forEach((member, i) => { const row = document.createElement("div"); row.className = "friend-list-row"; const name = document.createElement("strong"); name.textContent = `${i+1}. ${member.username}${member.uid === auth.currentUser.uid ? " (YOU)" : ""}`; if (ownerUids.has(member.uid)) appendOwnerTag(name, "👑 OWNER"); else if (adminUids.has(member.uid)) appendOwnerTag(name, "🛡️ ADMIN", "admin-tag"); const time = document.createElement("small"); time.textContent = `${formatStudyDuration(member.stats.totalSeconds)} total · ${member.stats.completedSessions} sessions · ${member.stats.studyDays} study days`; time.title = activeLeagueData.rankingFromZero === true
-            ? "Actual completed study sessions since this member joined. Admin-added time and profile-level adjustments are excluded; profile totals are unchanged."
-            : "All-time completed study sessions, including profile-level admin time adjustments."; row.append(name,time); list.append(row); });
+        try {
+            localStorage.setItem(cacheKey, JSON.stringify({
+                builtAt: Date.now(),
+                signature,
+                ranked: ranked.map(({ uid, username, stats }) => ({ uid, username, stats: {
+                    totalSeconds: stats.totalSeconds, completedSessions: stats.completedSessions, studyDays: stats.studyDays
+                } })),
+                ownerUids: [...ownerUids],
+                adminUids: [...adminUids]
+            }));
+        } catch {}
+        renderLeagueRanking(list, ranked, ownerUids, adminUids, rankingFromZero);
     } catch (error) { console.error(error); list.textContent = `Could not calculate ranking (${error.code || error.message}).`; }
 }
 
@@ -8247,13 +8303,13 @@ async function fantzawyaOpenAdminPanel() {
 
     try {
         const [profilesSnapshot, penaltiesSnapshot, adminRolesSnapshot, bansSnapshot, roleDefinitionsSnapshot] = await Promise.all([
-            getDocs(collection(db, "publicProfiles")),
+            getLiveDocs("admin/profiles", () => collection(db, "publicProfiles")),
             fantzawyaCanAdmin("deduct_time") || fantzawyaCanAdmin("add_time")
-                ? getDocs(query(collection(db, "studyPenalties"), orderBy("createdAt", "desc"), limit(30)))
+                ? getLiveDocs("admin/penalties", () => query(collection(db, "studyPenalties"), orderBy("createdAt", "desc"), limit(30)))
                 : Promise.resolve({ docs: [], size: 0 }),
-            getDocs(query(collection(db, "adminRoles"), where("active", "==", true))),
-            fantzawyaCanAdmin("manage_bans") ? getDocs(collection(db, "userBans")) : Promise.resolve({ docs: [], size: 0 }),
-            getDocs(collection(db, "adminRoleDefinitions"))
+            getLiveDocs("admin/roles", () => query(collection(db, "adminRoles"), where("active", "==", true))),
+            fantzawyaCanAdmin("manage_bans") ? getLiveDocs("admin/bans", () => collection(db, "userBans")) : Promise.resolve({ docs: [], size: 0 }),
+            getLiveDocs("admin/roleDefinitions", () => collection(db, "adminRoleDefinitions"))
         ]);
         const profileByUid = new Map(profilesSnapshot.docs.map(item => [item.id, item.data()]));
         const adminRoleByUid = new Map(adminRolesSnapshot.docs.map(item => [item.id, item.data()]));
@@ -8906,6 +8962,7 @@ async function fantzawyaOpenAdminPanel() {
                         });
                     });
 
+                    await getDoc(profileRef).catch(() => null); // sync the live listeners
                     await fantzawyaLogAdminActivity({
                         action: isCredit ? "time_credit_added" : "time_deduction_added",
                         targetUid,
@@ -9467,6 +9524,7 @@ async function fantzawyaOpenAdminPanel() {
                             [isCredit ? "studyTimeCreditUpdatedAt" : "studyTimePenaltyUpdatedAt"]: serverTimestamp()
                         }, { merge: true });
                     });
+                    await getDoc(doc(db, "publicProfiles", penalty.uid)).catch(() => null); // sync the live listeners
                     await fantzawyaLogAdminActivity({
                         action: adjustmentType === "credit" ? "time_credit_removed" : "time_deduction_removed",
                         targetUid: penalty.uid,
