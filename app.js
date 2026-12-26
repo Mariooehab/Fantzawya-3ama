@@ -3714,11 +3714,7 @@ function renderFriendStudyStats(stats, timeZone) {
     if (personProfileHistoryVisible !== false) renderStudySessionHistory(history, stats.records, timeZone);
 }
 
-async function refreshFriendStudyStats(person, token) {
-    const [sessionsSnapshot, roomSessionsSnapshot] = await Promise.all([
-        getDocs(query(collection(db, "studySessions"), where("uid", "==", person.uid))),
-        getDocs(query(collection(db, "studyRoomCompletions"), where("uid", "==", person.uid)))
-    ]);
+function refreshFriendStudyStats(person, token, sessionsSnapshot, roomSessionsSnapshot) {
     if (token !== friendStudyStatsToken) return;
     const records = normalizeStudyRecords(sessionsSnapshot.docs, roomSessionsSnapshot.docs, person.uid);
     const stats = calculateStudyStatistics(records, person.studyTimeZone || "UTC");
@@ -3731,26 +3727,31 @@ async function refreshFriendStudyStats(person, token) {
 function watchFriendStudyStats(person) {
     stopFriendStudyStats();
     const token = friendStudyStatsToken;
+    let sessionsSnapshot = null;
+    let roomSessionsSnapshot = null;
+    const showError = error => {
+        if (token !== friendStudyStatsToken) return;
+        console.error("Could not load friend study stats:", error);
+        const history = document.getElementById("friendProfileStudyHistory");
+        if (history) history.textContent = "Study statistics are unavailable right now.";
+    };
     const refresh = () => {
+        if (!sessionsSnapshot || !roomSessionsSnapshot) return;
         if (friendStudyStatsRefreshTimer) clearTimeout(friendStudyStatsRefreshTimer);
         friendStudyStatsRefreshTimer = setTimeout(() => {
-            refreshFriendStudyStats(person, token).catch(error => {
-                if (token !== friendStudyStatsToken) return;
-                console.error("Could not load friend study stats:", error);
-                const history = document.getElementById("friendProfileStudyHistory");
-                if (history) history.textContent = "Study statistics are unavailable right now.";
-            });
+            try {
+                refreshFriendStudyStats(person, token, sessionsSnapshot, roomSessionsSnapshot);
+            } catch (error) {
+                showError(error);
+            }
         }, 100);
     };
     friendStudyStatsUnsubscribers = [
-        onSnapshot(query(collection(db, "studySessions"), where("uid", "==", person.uid)), refresh, error => {
-            console.error("Friend study-session updates failed:", error);
-        }),
-        onSnapshot(query(collection(db, "studyRoomCompletions"), where("uid", "==", person.uid)), refresh, error => {
-            console.error("Friend Study Session updates failed:", error);
-        })
+        onSnapshot(query(collection(db, "studySessions"), where("uid", "==", person.uid)),
+            snapshot => { sessionsSnapshot = snapshot; refresh(); }, showError),
+        onSnapshot(query(collection(db, "studyRoomCompletions"), where("uid", "==", person.uid)),
+            snapshot => { roomSessionsSnapshot = snapshot; refresh(); }, showError)
     ];
-    refresh();
 }
 
 function ensureFriendProfileModal() {
@@ -5207,12 +5208,56 @@ function ensureStudyStatsDayRefresh(uid, timeZone) {
     }, 60000);
 }
 
+/* One live listener per (collection, member), shared by everything that needs that member's study data.
+   Firestore bills the whole result once when it attaches, then only the documents that change,
+   so statistics refreshes and challenges stop re-reading every session the member ever studied. */
+const liveStudyQueries = new Map();
+
+function liveStudyQuery(name, uid) {
+    const key = `${name}/${uid}`;
+    let entry = liveStudyQueries.get(key);
+    if (entry) return entry;
+    entry = { snapshot: null, callbacks: new Set() };
+    liveStudyQueries.set(key, entry);
+    entry.ready = new Promise((resolve, reject) => {
+        entry.unsubscribe = onSnapshot(query(collection(db, name), where("uid", "==", uid)), snapshot => {
+            entry.snapshot = snapshot;
+            resolve();
+            entry.callbacks.forEach(callback => callback());
+        }, error => {
+            console.error(`Live ${name} listener failed:`, error);
+            liveStudyQueries.delete(key); // the next request attaches a fresh listener
+            reject(error);
+        });
+    });
+    entry.ready.catch(() => {});
+    return entry;
+}
+
+async function getLiveStudyDocs(name, uid) {
+    const entry = liveStudyQuery(name, uid);
+    await entry.ready;
+    return entry.snapshot;
+}
+
+function subscribeLiveStudyDocs(name, uid, callback) {
+    const entry = liveStudyQuery(name, uid);
+    entry.callbacks.add(callback);
+    if (entry.snapshot) callback();
+    return () => entry.callbacks.delete(callback);
+}
+
+function stopLiveStudyQueries() {
+    liveStudyQueries.forEach(entry => entry.unsubscribe?.());
+    liveStudyQueries.clear();
+}
+
 async function fetchStudyRecords(uid) {
     const [sessionsSnapshot, roomSessionsSnapshot] = await Promise.all([
         runFirestoreOperation("query studySessions for the signed-in user's study statistics", () =>
-            getDocs(query(collection(db, "studySessions"), where("uid", "==", uid)))),
+            getLiveStudyDocs("studySessions", uid)),
         runFirestoreOperation("query studyRoomCompletions for the signed-in user's study statistics", () =>
-            getDocs(query(collection(db, "studyRoomCompletions"), where("uid", "==", uid))))
+            getLiveStudyDocs("studyRoomCompletions", uid))
     ]);
     return normalizeStudyRecords(sessionsSnapshot.docs, roomSessionsSnapshot.docs, uid);
 }
@@ -5277,7 +5322,7 @@ async function loadStudyStats(uid) {
         const [records, adjustmentsSnapshot] = await Promise.all([
             fetchStudyRecords(uid),
             runFirestoreOperation("load recent study-time adjustments", () =>
-                getDocs(query(collection(db, "studyPenalties"), where("uid", "==", uid), limit(25))))
+                getLiveStudyDocs("studyPenalties", uid))
         ]);
         if (auth.currentUser?.uid !== uid) return null;
         const timeZone = currentProfile?.studyTimeZone || getLocalStudyTimeZone();
@@ -5322,7 +5367,7 @@ async function loadStudyStats(uid) {
             document.getElementById("profileStudyHistory"),
             stats.records,
             timeZone,
-            adjustmentsSnapshot.docs.map(item => ({ id: item.id, data: item.data() }))
+            adjustmentsSnapshot.docs.slice(0, 25).map(item => ({ id: item.id, data: item.data() }))
         );
         return stats;
     } catch (error) {
@@ -5507,18 +5552,9 @@ async function initStudyRooms(uid) {
     if (studySessionStatsUnsubscribe) studySessionStatsUnsubscribe();
     if (studyPenaltyStatsUnsubscribe) studyPenaltyStatsUnsubscribe();
     const refreshStudyStats = () => queueStudyStatsRefresh(uid);
-    studyRoomStatsUnsubscribe = onSnapshot(query(
-        collection(db, "studyRoomCompletions"),
-        where("uid", "==", uid)
-    ), refreshStudyStats, error => console.error("Study Session stats sync failed:", error));
-    studySessionStatsUnsubscribe = onSnapshot(query(
-        collection(db, "studySessions"),
-        where("uid", "==", uid)
-    ), refreshStudyStats, error => console.error("Study timer stats sync failed:", error));
-    studyPenaltyStatsUnsubscribe = onSnapshot(query(
-        collection(db, "studyPenalties"),
-        where("uid", "==", uid)
-    ), refreshStudyStats, error => console.error("Study penalty stats sync failed:", error));
+    studyRoomStatsUnsubscribe = subscribeLiveStudyDocs("studyRoomCompletions", uid, refreshStudyStats);
+    studySessionStatsUnsubscribe = subscribeLiveStudyDocs("studySessions", uid, refreshStudyStats);
+    studyPenaltyStatsUnsubscribe = subscribeLiveStudyDocs("studyPenalties", uid, refreshStudyStats);
     studyRoomUnsubscribe = onSnapshot(query(collection(db, "studyRooms"), where("memberUids", "array-contains", uid)), snap => {
         if (auth.currentUser?.uid !== uid) return;
         const list = document.getElementById("myStudyRoomsList");
@@ -6904,7 +6940,7 @@ async function loadChallenges(uid) {
     try {
         const [joinedSnapshot, sessionsSnapshot] = await Promise.all([
             getDocs(collection(db, "users", uid, "challenges")),
-            getDocs(query(collection(db, "studySessions"), where("uid", "==", uid)))
+            getLiveStudyDocs("studySessions", uid)
         ]);
         const joinedAtById = new Map(joinedSnapshot.docs.map(item => [item.id, item.data().joinedAt?.toMillis?.() || 0]));
         const joined = new Set(joinedAtById.keys());
@@ -6982,13 +7018,31 @@ async function joinChallenge(uid, challenge) {
 /* LEADERBOARD
    Ranking everybody means reading every study session in the app, so it is NOT done at login any more:
    it runs when the Leaderboard page is opened, and the result is reused for LEADERBOARD_CACHE_MS. */
-const LEADERBOARD_CACHE_MS = 10 * 60 * 1000;
+const LEADERBOARD_CACHE_MS = 60 * 60 * 1000;
+const LEADERBOARD_STORAGE_KEY = "fantzawya.leaderboard.v1";
 const LEADERBOARD_CACHE_SIZE = 60; // 10 are shown; the rest is spare for members the viewer has blocked
 let leaderboardCache = null;       // { builtAt, entries }
 let leaderboardLoadPromise = null;
 
 function invalidateLeaderboardCache() {
     leaderboardCache = null;
+    try { localStorage.removeItem(LEADERBOARD_STORAGE_KEY); } catch {}
+}
+
+/* Kept in localStorage so reloading the page does not rebuild (and re-read) the whole leaderboard. */
+function readStoredLeaderboard() {
+    try {
+        return JSON.parse(localStorage.getItem(LEADERBOARD_STORAGE_KEY), (key, value) => {
+            // Firestore Timestamps lose their methods in JSON; give them back.
+            if (value && typeof value.seconds === "number" && typeof value.nanoseconds === "number") {
+                const millis = value.seconds * 1000 + Math.floor(value.nanoseconds / 1e6);
+                return { ...value, toMillis: () => millis, toDate: () => new Date(millis) };
+            }
+            return value;
+        });
+    } catch {
+        return null;
+    }
 }
 
 function isLeaderboardPageOpen() {
@@ -7061,6 +7115,7 @@ async function loadWeeklyLeaderboard(currentUid, { cachedOnly = false } = {}) {
     if (!list) return;
     try {
         let entries = null;
+        if (!leaderboardCache) leaderboardCache = readStoredLeaderboard();
         if (leaderboardCache && (cachedOnly || Date.now() - leaderboardCache.builtAt < LEADERBOARD_CACHE_MS)) {
             entries = leaderboardCache.entries;
         } else if (!cachedOnly) {
@@ -7070,7 +7125,11 @@ async function loadWeeklyLeaderboard(currentUid, { cachedOnly = false } = {}) {
                 loading.textContent = "Loading leaderboard…";
                 list.replaceChildren(loading);
                 leaderboardLoadPromise = buildLeaderboardEntries()
-                    .then(built => { leaderboardCache = { builtAt: Date.now(), entries: built }; return built; })
+                    .then(built => {
+                        leaderboardCache = { builtAt: Date.now(), entries: built };
+                        try { localStorage.setItem(LEADERBOARD_STORAGE_KEY, JSON.stringify(leaderboardCache)); } catch {}
+                        return built;
+                    })
                     .finally(() => { leaderboardLoadPromise = null; });
             }
             entries = await leaderboardLoadPromise;
@@ -7940,6 +7999,7 @@ function stopAuthenticatedSubscriptions() {
     studyRoomStatsUnsubscribe = null;
     studySessionStatsUnsubscribe = null;
     studyPenaltyStatsUnsubscribe = null;
+    stopLiveStudyQueries();
     fantzawyaPublicProfileStatsUnsubscribe = null;
     fantzawyaPublicProfileStatsWatchedUid = null;
     stopStudyLeaderboardUpdates();
