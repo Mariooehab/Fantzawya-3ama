@@ -5632,12 +5632,13 @@ async function initStudyRooms(uid) {
         }
         snap.docs.sort((a, b) => (b.data().createdAt?.seconds || 0) - (a.data().createdAt?.seconds || 0)).forEach(item => {
             const data = item.data();
-            if (hiddenStudyRoomIds.has(item.id) && ["completed", "cancelled"].includes(data.status)) return;
             if (data.status === "completed" && (data.memberUids || []).includes(uid)) {
                 saveStudyRoomCompletion(item.id).catch(error => {
                     console.error("Could not save Study Session completion:", error);
                 });
             }
+            // Checked after the save above, so a removed session still gets its time recorded if it can be.
+            if (hiddenStudyRoomIds.has(item.id) && ["completed", "cancelled"].includes(data.status)) return;
             const row = document.createElement("div");
             row.className = "study-room-row";
             row.dataset.studyStatus = data.status || "waiting"; row.dataset.roomId = item.id;
@@ -5695,7 +5696,9 @@ async function initStudyRooms(uid) {
                     removeButton.disabled = true;
                     try {
                         // Make sure the time is saved before the session disappears from the list.
-                        if (data.status === "completed") await saveStudyRoomCompletion(item.id);
+                        // Hiding deletes no data, so a refused save must not block it.
+                        if (data.status === "completed") await saveStudyRoomCompletion(item.id)
+                            .catch(error => console.warn("Study time could not be saved:", error?.code || error));
                         await hideStudyRoom(uid, item.id);
                         if (activeStudyRoomId === item.id) closeActiveStudyRoom();
                         row.remove();
