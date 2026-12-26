@@ -308,6 +308,15 @@ service cloud.firestore {
         allow delete: if owner(userId);
       }
 
+      // Finished Study Sessions this member removed from their own list
+      match /studySettings/{settingId} {
+        allow read, delete: if owner(userId);
+        allow create, update: if owner(userId)
+          && settingId == 'hiddenRooms'
+          && request.resource.data.keys().hasOnly(['roomIds'])
+          && request.resource.data.roomIds is list;
+      }
+
       // FRIEND SETTINGS
       match /friendSettings/{friendUid} {
 

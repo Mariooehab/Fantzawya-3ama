@@ -56,6 +56,7 @@ import {
     runTransaction,
     writeBatch,
     limitToLast,
+    arrayUnion,
     Timestamp
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 import { createSupportChat } from "./support-chat.js?v=20261216";
@@ -1258,6 +1259,8 @@ async function deleteMyAccount() {
         await deleteDoc(doc(db, "activeSessions", uid)).catch(() => {});
         step = "publicProfiles";
         await deleteDoc(doc(db, "publicProfiles", uid));
+        await deleteDoc(doc(db, "users", uid, "studySettings", "hiddenRooms"))
+            .catch(error => console.warn("Could not delete removed-session list:", error?.code || error));
         step = "users";
         await deleteDoc(doc(db, "users", uid));
         step = "loginAccount";
@@ -5570,6 +5573,38 @@ function applyStudySessionFilter() {
     });
 }
 
+/* Finished sessions the member removed from their own list. The room stays for everyone else and
+   the saved study time (studyRoomCompletions) is untouched. Kept in Firestore so it follows the
+   account, with a localStorage copy in case the write is refused or offline. */
+let hiddenStudyRoomIds = new Set();
+const hiddenStudyRoomsKey = uid => `fantzawya.hiddenStudyRooms.${uid}`;
+
+async function loadHiddenStudyRooms(uid) {
+    let local = [];
+    try { local = JSON.parse(localStorage.getItem(hiddenStudyRoomsKey(uid))) || []; } catch {}
+    hiddenStudyRoomIds = new Set(local);
+    try {
+        const snapshot = await getDoc(doc(db, "users", uid, "studySettings", "hiddenRooms"));
+        (snapshot.data()?.roomIds || []).forEach(id => hiddenStudyRoomIds.add(id));
+    } catch (error) {
+        console.warn("Could not load removed Study Sessions:", error?.code || error);
+    }
+}
+
+async function hideStudyRoom(uid, roomId) {
+    hiddenStudyRoomIds.add(roomId);
+    try { localStorage.setItem(hiddenStudyRoomsKey(uid), JSON.stringify([...hiddenStudyRoomIds])); } catch {}
+    try {
+        await setDoc(doc(db, "users", uid, "studySettings", "hiddenRooms"), { roomIds: arrayUnion(roomId) }, { merge: true });
+    } catch (error) {
+        console.warn("Removed on this device only:", error?.code || error);
+    }
+}
+
+function showEmptyStudyRoomList(list) {
+    if (!list.querySelector(".study-room-row")) list.textContent = "No study rooms yet. Create one or accept an invitation.";
+}
+
 async function initStudyRooms(uid) {
     initStudySessionFilters();
     if (auth.currentUser?.uid !== uid) return;
@@ -5584,6 +5619,8 @@ async function initStudyRooms(uid) {
     studyRoomStatsUnsubscribe = subscribeLiveStudyDocs("studyRoomCompletions", uid, refreshStudyStats);
     studySessionStatsUnsubscribe = subscribeLiveStudyDocs("studySessions", uid, refreshStudyStats);
     studyPenaltyStatsUnsubscribe = subscribeLiveStudyDocs("studyPenalties", uid, refreshStudyStats);
+    await loadHiddenStudyRooms(uid);
+    if (auth.currentUser?.uid !== uid) return;
     studyRoomUnsubscribe = onSnapshot(query(collection(db, "studyRooms"), where("memberUids", "array-contains", uid)), snap => {
         if (auth.currentUser?.uid !== uid) return;
         const list = document.getElementById("myStudyRoomsList");
@@ -5595,6 +5632,7 @@ async function initStudyRooms(uid) {
         }
         snap.docs.sort((a, b) => (b.data().createdAt?.seconds || 0) - (a.data().createdAt?.seconds || 0)).forEach(item => {
             const data = item.data();
+            if (hiddenStudyRoomIds.has(item.id) && ["completed", "cancelled"].includes(data.status)) return;
             if (data.status === "completed" && (data.memberUids || []).includes(uid)) {
                 saveStudyRoomCompletion(item.id).catch(error => {
                     console.error("Could not save Study Session completion:", error);
@@ -5602,7 +5640,7 @@ async function initStudyRooms(uid) {
             }
             const row = document.createElement("div");
             row.className = "study-room-row";
-            row.dataset.studyStatus = data.status || "waiting";
+            row.dataset.studyStatus = data.status || "waiting"; row.dataset.roomId = item.id;
             row.tabIndex = 0;
             const info = document.createElement("span");
             info.className = "study-room-row-info";
@@ -5645,6 +5683,30 @@ async function initStudyRooms(uid) {
                     }
                 });
                 actions.append(deleteButton);
+            } else if (["completed", "cancelled"].includes(data.status)) {
+                // Not the owner: remove it from this member's list only.
+                const removeButton = document.createElement("button");
+                removeButton.type = "button";
+                removeButton.className = "mini-action danger-action";
+                removeButton.textContent = "DELETE";
+                removeButton.addEventListener("click", async event => {
+                    event.stopPropagation();
+                    if (!await appConfirm("Delete this session from your list? Your study time will be kept.")) return;
+                    removeButton.disabled = true;
+                    try {
+                        // Make sure the time is saved before the session disappears from the list.
+                        if (data.status === "completed") await saveStudyRoomCompletion(item.id);
+                        await hideStudyRoom(uid, item.id);
+                        if (activeStudyRoomId === item.id) closeActiveStudyRoom();
+                        row.remove();
+                        showEmptyStudyRoomList(list);
+                        applyStudySessionFilter();
+                    } catch (error) {
+                        removeButton.disabled = false;
+                        showAppPopup(`Could not delete session: ${error.message || error.code}`, { error: true });
+                    }
+                });
+                actions.append(removeButton);
             } else if (["waiting", "active"].includes(data.status)) {
                 const leaveButton = document.createElement("button");
                 leaveButton.type = "button";
@@ -5659,8 +5721,10 @@ async function initStudyRooms(uid) {
             row.append(actions);
             list.append(row);
         });
+        showEmptyStudyRoomList(list);
         applyStudySessionFilter();
-        if (!activeStudyRoomId && snap.docs.length) openStudyRoom(snap.docs[0].id);
+        const firstRoomId = list.querySelector(".study-room-row")?.dataset.roomId;
+        if (!activeStudyRoomId && firstRoomId) openStudyRoom(firstRoomId);
     }, error => {
         if (auth.currentUser?.uid !== uid) return;
         console.error("Study room list sync failed:", error);
@@ -6406,6 +6470,9 @@ async function saveStudyRoomCompletion(roomId) {
     if (!uid) return;
     const roomRef = doc(db, "studyRooms", roomId);
     const completionRef = doc(db, "studyRoomCompletions", `${roomId}_${uid}`);
+    // Already saved (known from the live listener): skip the transaction and its reads.
+    const saved = await getLiveStudyDocs("studyRoomCompletions", uid);
+    if (saved.docs.some(item => item.id === completionRef.id)) return;
     await runTransaction(db, async transaction => {
         const [roomSnapshot, completionSnapshot] = await Promise.all([
             transaction.get(roomRef),
