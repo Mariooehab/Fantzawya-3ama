@@ -8566,3 +8566,52 @@ body.whatsapp-channel-open {
     #premiumSubscribeBtn { width: 100%; white-space: normal; }
     .premium-refresh-btn { width: 100%; }
 }
+
+
+/* Leaderboard seasons and permanent archive records */
+.leaderboard-season-tools {
+    display:flex; align-items:center; justify-content:space-between; gap:16px;
+    margin:18px 0 22px; padding:16px 18px; border:1px solid var(--line);
+    border-radius:20px; background:var(--surface);
+}
+.leaderboard-season-tools p { margin:5px 0 0; color:var(--muted); font-size:11px; }
+.leaderboard-reset-btn {
+    flex-shrink:0; border:1px solid rgba(255,93,115,.45); border-radius:12px;
+    padding:11px 14px; background:rgba(255,93,115,.1); color:#ff9aa8;
+    font-size:10px; font-weight:900; letter-spacing:.5px; cursor:pointer;
+}
+.leaderboard-reset-btn:hover:not(:disabled) { background:rgba(255,93,115,.2); transform:translateY(-1px); }
+.leaderboard-reset-btn:disabled { opacity:.55; cursor:wait; }
+.leaderboard-row-actions { display:flex; align-items:center; justify-content:flex-end; gap:8px; flex-shrink:0; }
+.leaderboard-records-btn {
+    border:1px solid var(--line-2); border-radius:10px; padding:8px 10px;
+    background:var(--surface-2); color:var(--sky); font-size:9px; font-weight:900;
+    letter-spacing:.35px; cursor:pointer; white-space:nowrap;
+}
+.leaderboard-records-btn:hover { border-color:var(--sky); background:var(--surface-3); }
+.leaderboard-records-modal {
+    position:fixed; inset:0; z-index:10050; display:grid; place-items:center;
+    padding:18px; background:rgba(4,5,14,.78); backdrop-filter:blur(12px);
+}
+.leaderboard-records-modal[hidden] { display:none; }
+.leaderboard-records-dialog {
+    width:min(620px,100%); max-height:min(78vh,760px); overflow:auto;
+    padding:22px; border:1px solid var(--line-2); border-radius:24px;
+    background:var(--surface); box-shadow:0 24px 80px rgba(0,0,0,.4);
+}
+.leaderboard-records-top { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:18px; }
+.leaderboard-records-top h3 { margin:5px 0 0; font-size:17px; }
+.leaderboard-records-top button { width:38px; height:38px; border:1px solid var(--line); border-radius:12px; background:var(--surface-2); color:var(--text); font-size:24px; cursor:pointer; }
+.leaderboard-record-card { margin:10px 0; padding:15px; border:1px solid var(--line); border-radius:16px; background:var(--surface-2); }
+.leaderboard-record-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+.leaderboard-record-heading strong { font-size:13px; }
+.leaderboard-record-heading span { color:var(--lime); font-size:12px; font-weight:900; white-space:nowrap; }
+.leaderboard-record-card p { margin:9px 0 5px; color:var(--muted); font-size:11px; }
+.leaderboard-record-card small { color:var(--muted); font-size:10px; }
+@media(max-width:560px) {
+    .leaderboard-season-tools { align-items:flex-start; flex-direction:column; }
+    .leaderboard-reset-btn { width:100%; }
+    .leaderboard-row { align-items:flex-start; flex-direction:column; }
+    .leaderboard-row-actions { width:100%; justify-content:space-between; }
+    .leaderboard-records-btn { padding:8px; }
+}
