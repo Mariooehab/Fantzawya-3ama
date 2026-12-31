@@ -7331,6 +7331,11 @@ async function buildLeaderboardEntries() {
         if (!recordsByUser.has(record.uid)) recordsByUser.set(record.uid, []);
         recordsByUser.get(record.uid).push(record);
     });
+    // A member with a current-season time credit/deduction should still appear
+    // even if they have not completed a study session in this season yet.
+    seasonAdjustmentsByUser.forEach((_, uid) => {
+        if (!recordsByUser.has(uid)) recordsByUser.set(uid, []);
+    });
     return [...recordsByUser.entries()]
         .filter(([uid]) => profiles.get(uid)?.showMeOnLeaderboard !== false && profiles.get(uid)?.isPrivate !== true)
         .map(([uid, userRecords]) => {
