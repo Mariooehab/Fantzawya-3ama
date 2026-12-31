@@ -7358,7 +7358,7 @@ async function buildLeaderboardEntries() {
 }
 
 /* cachedOnly: just redraw from what is already loaded (used after block / unblock), never hit the network. */
-async function loadWeeklyLeaderboard(currentUid, { cachedOnly = false } = {}) {
+async function loadWeeklyLeaderboard(currentUid, { cachedOnly = false, forceRefresh = false } = {}) {
     if (!currentUid || auth.currentUser?.uid !== currentUid) return;
     const list = document.getElementById("leaderboardList");
     if (!list) return;
@@ -7366,7 +7366,12 @@ async function loadWeeklyLeaderboard(currentUid, { cachedOnly = false } = {}) {
         if (!leaderboardResetLoaded) await loadLeaderboardResetState();
         let entries = null;
         if (!leaderboardCache) leaderboardCache = readStoredLeaderboard();
-        if (leaderboardCache && (cachedOnly || Date.now() - leaderboardCache.builtAt < LEADERBOARD_CACHE_MS)) {
+        // A saved leaderboard cache must never survive into a different season.
+        if (leaderboardCache && Number(leaderboardCache.seasonResetAtMillis || 0) !== leaderboardResetAtMillis) {
+            leaderboardCache = null;
+            try { localStorage.removeItem(LEADERBOARD_STORAGE_KEY); } catch {}
+        }
+        if (!forceRefresh && leaderboardCache && (cachedOnly || Date.now() - leaderboardCache.builtAt < LEADERBOARD_CACHE_MS)) {
             entries = leaderboardCache.entries;
         } else if (!cachedOnly) {
             if (!leaderboardLoadPromise) {
@@ -7376,7 +7381,7 @@ async function loadWeeklyLeaderboard(currentUid, { cachedOnly = false } = {}) {
                 list.replaceChildren(loading);
                 leaderboardLoadPromise = buildLeaderboardEntries()
                     .then(built => {
-                        leaderboardCache = { builtAt: Date.now(), entries: built };
+                        leaderboardCache = { builtAt: Date.now(), seasonResetAtMillis: leaderboardResetAtMillis, entries: built };
                         try { localStorage.setItem(LEADERBOARD_STORAGE_KEY, JSON.stringify(leaderboardCache)); } catch {}
                         return built;
                     })
@@ -7622,6 +7627,27 @@ function initStudyLeaderboardUpdates(uid) {
     if (auth.currentUser?.uid !== uid) return;
     stopStudyLeaderboardUpdates();
     studyLeaderboardUid = uid;
+    // Subscribe only to the season control document, not the large activity collections.
+    const seasonUnsubscribe = onSnapshot(LEADERBOARD_CONTROL_REF(), snapshot => {
+        if (auth.currentUser?.uid !== uid) return;
+        const nextResetAt = snapshot.exists()
+            ? (snapshot.data().resetAt?.toMillis?.() || 0)
+            : 0;
+        if (!leaderboardResetLoaded) {
+            leaderboardResetAtMillis = nextResetAt;
+            leaderboardResetLoaded = true;
+            return;
+        }
+        if (nextResetAt === leaderboardResetAtMillis) return;
+        leaderboardResetAtMillis = nextResetAt;
+        invalidateLeaderboardCache();
+        const period = document.getElementById("leaderboardPeriodLabel");
+        if (period) period.textContent = nextResetAt
+            ? "CURRENT SEASON · " + new Date(nextResetAt).toLocaleDateString()
+            : "CURRENT SEASON · ALL-TIME";
+        if (isLeaderboardPageOpen()) loadWeeklyLeaderboard(uid, { forceRefresh: true });
+    }, error => console.warn("Leaderboard season sync failed:", error));
+    studyLeaderboardUnsubscribers.push(seasonUnsubscribe);
 }
 
 
