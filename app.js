@@ -7013,7 +7013,8 @@ const CHALLENGE_DEFINITIONS = [
 ];
 
 function getSessionStartMillis(data) {
-    return data.startedAt?.toMillis?.() || 0;
+    return Number(data.startedAtMillis) || data.startedAt?.toMillis?.() ||
+        (data.startedAt instanceof Date ? data.startedAt.getTime() : 0);
 }
 
 function formatChallengeTime(seconds) {
@@ -7150,7 +7151,7 @@ async function resetLeaderboardSeason() {
     if (!isWebsiteOwner() || !auth.currentUser) return;
     const button = document.getElementById("leaderboardResetBtn");
     if (!button || button.disabled) return;
-    const confirmed = await appConfirm("Reset the leaderboard rankings? All study time stays saved. The current standings will be archived as fixed records before a new season starts.");
+    const confirmed = window.confirm("Reset the leaderboard rankings? All study time stays saved. The current standings will be archived as fixed records before a new season starts.");
     if (!confirmed) return;
     button.disabled = true;
     button.textContent = "ARCHIVING...";
