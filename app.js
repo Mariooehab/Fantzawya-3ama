@@ -7118,7 +7118,138 @@ async function joinChallenge(uid, challenge) {
    Ranking everybody means reading every study session in the app, so it is NOT done at login any more:
    it runs when the Leaderboard page is opened, and the result is reused for LEADERBOARD_CACHE_MS. */
 const LEADERBOARD_CACHE_MS = 60 * 60 * 1000;
-const LEADERBOARD_STORAGE_KEY = "fantzawya.leaderboard.v1";
+const LEADERBOARD_STORAGE_KEY = "fantzawya.leaderboard.v2";
+const LEADERBOARD_CONTROL_REF = () => doc(db, "leaderboardControl", "current");
+let leaderboardResetAtMillis = 0;
+let leaderboardResetLoaded = false;
+
+function isWebsiteOwner() {
+    return (auth.currentUser?.email || "").toLowerCase() === "untiban59@gmail.com";
+}
+
+async function loadLeaderboardResetState() {
+    const snapshot = await getDoc(LEADERBOARD_CONTROL_REF());
+    leaderboardResetAtMillis = snapshot.exists()
+        ? (snapshot.data().resetAt?.toMillis?.() || 0)
+        : 0;
+    leaderboardResetLoaded = true;
+    const resetButton = document.getElementById("leaderboardResetBtn");
+    if (resetButton) resetButton.hidden = !isWebsiteOwner();
+    const period = document.getElementById("leaderboardPeriodLabel");
+    if (period) period.textContent = leaderboardResetAtMillis
+        ? "CURRENT SEASON · " + new Date(leaderboardResetAtMillis).toLocaleDateString()
+        : "CURRENT SEASON · ALL-TIME";
+}
+
+function formatLeaderboardDate(value) {
+    const millis = value?.toMillis?.() || (typeof value === "number" ? value : 0);
+    return millis ? new Date(millis).toLocaleString() : "Launch";
+}
+
+async function resetLeaderboardSeason() {
+    if (!isWebsiteOwner() || !auth.currentUser) return;
+    const button = document.getElementById("leaderboardResetBtn");
+    if (!button || button.disabled) return;
+    const confirmed = await appConfirm("Reset the leaderboard rankings? All study time stays saved. The current standings will be archived as fixed records before a new season starts.");
+    if (!confirmed) return;
+    button.disabled = true;
+    button.textContent = "ARCHIVING...";
+    try {
+        if (!leaderboardCache?.entries) await loadWeeklyLeaderboard(auth.currentUser.uid);
+        const entries = leaderboardCache?.entries || [];
+        const endedAt = Date.now();
+        const archiveEntries = entries.map((member, index) => ({
+            uid: member.uid,
+            username: member.username || "Community Member",
+            rank: index + 1,
+            totalSeconds: Math.max(0, Number(member.stats?.totalSeconds) || 0),
+            completedSessions: Math.max(0, Number(member.stats?.completedSessions) || 0),
+            studyDays: Math.max(0, Number(member.stats?.studyDays) || 0)
+        }));
+        await addDoc(collection(db, "leaderboardArchives"), {
+            startedAt: leaderboardResetAtMillis ? Timestamp.fromMillis(leaderboardResetAtMillis) : null,
+            endedAt: Timestamp.fromMillis(endedAt),
+            createdAt: serverTimestamp(),
+            createdBy: auth.currentUser.uid,
+            entries: archiveEntries
+        });
+        await setDoc(LEADERBOARD_CONTROL_REF(), {
+            resetAt: Timestamp.fromMillis(endedAt),
+            updatedAt: serverTimestamp(),
+            resetBy: auth.currentUser.uid
+        });
+        invalidateLeaderboardCache();
+        leaderboardResetAtMillis = endedAt;
+        leaderboardResetLoaded = true;
+        const period = document.getElementById("leaderboardPeriodLabel");
+        if (period) period.textContent = "CURRENT SEASON · " + new Date(endedAt).toLocaleDateString();
+        await loadWeeklyLeaderboard(auth.currentUser.uid);
+        appAlert("Leaderboard reset successfully. All saved study time is preserved and the previous standings are now archived.");
+    } catch (error) {
+        console.error("Could not reset leaderboard:", error);
+        appAlert(error.code === "permission-denied"
+            ? "Firestore denied the reset. Publish the updated Firestore Rules first."
+            : error.message || "Could not reset leaderboard.");
+    } finally {
+        button.disabled = false;
+        button.textContent = "↻ RESET LEADERBOARD";
+    }
+}
+
+async function showMemberLeaderboardRecords(uid, username) {
+    const modal = document.getElementById("leaderboardRecordsModal");
+    const title = document.getElementById("leaderboardRecordsTitle");
+    const body = document.getElementById("leaderboardRecordsBody");
+    if (!modal || !body || !uid) return;
+    title.textContent = username + " · ALL RECORDS";
+    body.textContent = "Loading records...";
+    modal.hidden = false;
+    try {
+        const snapshot = await getDocs(collection(db, "leaderboardArchives"));
+        const records = snapshot.docs
+            .map(item => ({ id: item.id, ...item.data() }))
+            .sort((a, b) => (b.endedAt?.toMillis?.() || 0) - (a.endedAt?.toMillis?.() || 0))
+            .map(archive => {
+                const entry = (Array.isArray(archive.entries) ? archive.entries : []).find(item => item.uid === uid);
+                return entry ? { ...entry, startedAt: archive.startedAt, endedAt: archive.endedAt } : null;
+            })
+            .filter(Boolean);
+        body.replaceChildren();
+        if (!records.length) {
+            body.textContent = "No archived leaderboard records yet.";
+            return;
+        }
+        records.forEach(record => {
+            const card = document.createElement("article");
+            card.className = "leaderboard-record-card";
+            const heading = document.createElement("div");
+            heading.className = "leaderboard-record-heading";
+            const rank = document.createElement("strong");
+            rank.textContent = "#" + record.rank + " · " + record.username;
+            const time = document.createElement("span");
+            time.textContent = formatStudyDuration(record.totalSeconds) + " total";
+            heading.append(rank, time);
+            const dates = document.createElement("p");
+            dates.textContent = formatLeaderboardDate(record.startedAt) + " — " + formatLeaderboardDate(record.endedAt);
+            const stats = document.createElement("small");
+            stats.textContent = record.completedSessions + " completed sessions · " + record.studyDays + " study days";
+            card.append(heading, dates, stats);
+            body.append(card);
+        });
+    } catch (error) {
+        console.error("Could not load leaderboard records:", error);
+        body.textContent = "Could not load records (" + (error.code || "error") + ").";
+    }
+}
+
+document.getElementById("leaderboardResetBtn")?.addEventListener("click", resetLeaderboardSeason);
+document.getElementById("leaderboardRecordsClose")?.addEventListener("click", () => {
+    const modal = document.getElementById("leaderboardRecordsModal");
+    if (modal) modal.hidden = true;
+});
+document.getElementById("leaderboardRecordsModal")?.addEventListener("click", event => {
+    if (event.target.id === "leaderboardRecordsModal") event.currentTarget.hidden = true;
+});
 const LEADERBOARD_CACHE_SIZE = 60; // 10 are shown; the rest is spare for members the viewer has blocked
 let leaderboardCache = null;       // { builtAt, entries }
 let leaderboardLoadPromise = null;
@@ -7173,7 +7304,8 @@ async function buildLeaderboardEntries() {
         runFirestoreOperation("read studyRoomCompletions for the global leaderboard", () => getDocs(collection(db, "studyRoomCompletions"))),
         runFirestoreOperation("read publicProfiles for the global leaderboard", () => getDocs(collection(db, "publicProfiles")))
     ]);
-    const records = normalizeStudyRecords(sessionsSnapshot.docs, roomSessionsSnapshot.docs);
+    const records = normalizeStudyRecords(sessionsSnapshot.docs, roomSessionsSnapshot.docs)
+        .filter(record => !leaderboardResetAtMillis || getSessionStartMillis(record) >= leaderboardResetAtMillis);
     const sessionNames = new Map();
     sessionsSnapshot.forEach(item => {
         const data = item.data();
@@ -7213,6 +7345,7 @@ async function loadWeeklyLeaderboard(currentUid, { cachedOnly = false } = {}) {
     const list = document.getElementById("leaderboardList");
     if (!list) return;
     try {
+        if (!leaderboardResetLoaded) await loadLeaderboardResetState();
         let entries = null;
         if (!leaderboardCache) leaderboardCache = readStoredLeaderboard();
         if (leaderboardCache && (cachedOnly || Date.now() - leaderboardCache.builtAt < LEADERBOARD_CACHE_MS)) {
@@ -7292,11 +7425,23 @@ function renderLeaderboardRows(list, ranked, currentUid) {
                 openFriendProfile(member.profile, null);
             }
         });
+        const actions = document.createElement("div");
+        actions.className = "leaderboard-row-actions";
         const time = document.createElement("strong");
         time.className = "leaderboard-time";
         time.textContent = `${formatStudyDuration(member.stats.totalSeconds)} total`;
         time.title = `${member.stats.completedSessions} completed sessions · ${member.stats.studyDays} study days`;
-        row.append(left, time);
+        const recordsButton = document.createElement("button");
+        recordsButton.type = "button";
+        recordsButton.className = "leaderboard-records-btn";
+        recordsButton.textContent = "VIEW ALL RECORD";
+        recordsButton.setAttribute("aria-label", "View all archived leaderboard records for " + member.username);
+        recordsButton.addEventListener("click", event => {
+            event.stopPropagation();
+            showMemberLeaderboardRecords(member.uid, member.username);
+        });
+        actions.append(time, recordsButton);
+        row.append(left, actions);
         list.append(row);
     });
     decorateLeaderboardPremium(list, ranked.map(member => member.uid));
