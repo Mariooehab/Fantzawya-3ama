@@ -415,6 +415,37 @@ service cloud.firestore {
       }
     }
 
+    // LEADERBOARD SEASON CONTROL AND IMMUTABLE ARCHIVES
+    match /leaderboardControl/{controlId} {
+      allow read: if signedIn();
+      allow create: if isFantzawyaOwner()
+        && controlId == 'current'
+        && request.resource.data.keys().hasOnly(['resetAt','updatedAt','resetBy'])
+        && request.resource.data.resetAt is timestamp
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.resetBy == request.auth.uid;
+      allow update: if isFantzawyaOwner()
+        && controlId == 'current'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['resetAt','updatedAt','resetBy'])
+        && request.resource.data.resetAt is timestamp
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.resetBy == request.auth.uid;
+      allow delete: if false;
+    }
+
+    match /leaderboardArchives/{archiveId} {
+      allow read: if signedIn();
+      allow create: if isFantzawyaOwner()
+        && request.resource.data.keys().hasOnly(['startedAt','endedAt','createdAt','createdBy','entries'])
+        && (request.resource.data.startedAt == null || request.resource.data.startedAt is timestamp)
+        && request.resource.data.endedAt is timestamp
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.entries is list
+        && request.resource.data.entries.size() <= 60;
+      allow update, delete: if false;
+    }
+
     // PUBLIC PROFILES
     match /publicProfiles/{userId} {
 
