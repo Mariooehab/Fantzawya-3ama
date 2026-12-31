@@ -1131,6 +1131,14 @@
                             type="button" aria-pressed="true">HIDE ME</button>
                     </div>
 
+                    <div class="leaderboard-season-tools">
+                        <div>
+                            <span class="section-kicker" id="leaderboardPeriodLabel">CURRENT SEASON · ALL-TIME</span>
+                            <p>Resetting rankings never deletes saved study time.</p>
+                        </div>
+                        <button class="leaderboard-reset-btn" id="leaderboardResetBtn" type="button" hidden>↻ RESET LEADERBOARD</button>
+                    </div>
+
                     <div class="leaderboard-panel">
                         <div class="leaderboard-head">
                             <span>RANK / MEMBER</span>
@@ -1145,6 +1153,19 @@
                     <p class="community-note">
                         Only completed sessions count. Members can choose whether their profile appears on the public leaderboard.
                     </p>
+
+                    <div class="leaderboard-records-modal" id="leaderboardRecordsModal" hidden>
+                        <section class="leaderboard-records-dialog" role="dialog" aria-modal="true" aria-labelledby="leaderboardRecordsTitle">
+                            <div class="leaderboard-records-top">
+                                <div>
+                                    <span class="section-kicker">HALL OF FAME</span>
+                                    <h3 id="leaderboardRecordsTitle">ALL RECORDS</h3>
+                                </div>
+                                <button type="button" id="leaderboardRecordsClose" aria-label="Close records">×</button>
+                            </div>
+                            <div id="leaderboardRecordsBody" class="leaderboard-records-body"></div>
+                        </section>
+                    </div>
 
                 </section>
             </section>
