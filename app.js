@@ -7300,10 +7300,11 @@ async function loadOwnLeaderboardSettings(currentUid) {
 
 /* The expensive part: reads ALL studySessions, studyRoomCompletions and publicProfiles. */
 async function buildLeaderboardEntries() {
-    const [sessionsSnapshot, roomSessionsSnapshot, profilesSnapshot] = await Promise.all([
+    const [sessionsSnapshot, roomSessionsSnapshot, profilesSnapshot, adjustmentsSnapshot] = await Promise.all([
         runFirestoreOperation("read studySessions for the global leaderboard", () => getDocs(collection(db, "studySessions"))),
         runFirestoreOperation("read studyRoomCompletions for the global leaderboard", () => getDocs(collection(db, "studyRoomCompletions"))),
-        runFirestoreOperation("read publicProfiles for the global leaderboard", () => getDocs(collection(db, "publicProfiles")))
+        runFirestoreOperation("read publicProfiles for the global leaderboard", () => getDocs(collection(db, "publicProfiles"))),
+        runFirestoreOperation("read study-time adjustments for the current leaderboard season", () => getDocs(collection(db, "studyPenalties")))
     ]);
     const records = normalizeStudyRecords(sessionsSnapshot.docs, roomSessionsSnapshot.docs)
         .filter(record => !leaderboardResetAtMillis || getSessionStartMillis(record) >= leaderboardResetAtMillis);
@@ -7313,6 +7314,18 @@ async function buildLeaderboardEntries() {
         if (data.uid && data.username) sessionNames.set(data.uid, data.username);
     });
     const profiles = new Map(profilesSnapshot.docs.map(item => [item.id, item.data()]));
+    // Manual credits/deductions belong only to the leaderboard season in which they were created.
+    // Never use the profile's lifetime adjustment balances here: that would carry old-season
+    // additions/deductions into every new leaderboard reset.
+    const seasonAdjustmentsByUser = new Map();
+    adjustmentsSnapshot.docs.forEach(item => {
+        const adjustment = item.data() || {};
+        const createdAtMillis = adjustment.createdAt?.toMillis?.() || 0;
+        if (!adjustment.uid || (leaderboardResetAtMillis && createdAtMillis < leaderboardResetAtMillis)) return;
+        const seconds = Math.max(0, Math.floor(Number(adjustment.durationSeconds) || 0));
+        const signedSeconds = adjustment.adjustmentType === "credit" ? seconds : -seconds;
+        seasonAdjustmentsByUser.set(adjustment.uid, (seasonAdjustmentsByUser.get(adjustment.uid) || 0) + signedSeconds);
+    });
     const recordsByUser = new Map();
     records.forEach(record => {
         if (!recordsByUser.has(record.uid)) recordsByUser.set(record.uid, []);
@@ -7323,9 +7336,8 @@ async function buildLeaderboardEntries() {
         .map(([uid, userRecords]) => {
             const profile = profiles.get(uid) || {};
             const stats = calculateStudyStatistics(userRecords, profile.studyTimeZone || "UTC");
-            const penaltySeconds = Math.max(0, Math.floor(Number(profile.studyTimePenaltySeconds) || 0));
-            const creditSeconds = Math.max(0, Math.floor(Number(profile.studyTimeCreditSeconds) || 0));
-            stats.totalSeconds = Math.max(0, stats.totalSeconds - penaltySeconds + creditSeconds);
+            const seasonAdjustmentSeconds = seasonAdjustmentsByUser.get(uid) || 0;
+            stats.totalSeconds = Math.max(0, stats.totalSeconds + seasonAdjustmentSeconds);
             const banExpiry = profile.banExpiresAt?.toMillis?.() || 0;
             const isBanned = profile.isBanned === true && (!banExpiry || banExpiry > Date.now());
             return {
