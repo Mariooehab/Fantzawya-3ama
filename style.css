@@ -8615,3 +8615,20 @@ body.whatsapp-channel-open {
     .leaderboard-row-actions { width:100%; justify-content:space-between; }
     .leaderboard-records-btn { padding:8px; }
 }
+
+
+.leaderboard-season-actions { display:flex; align-items:center; justify-content:flex-end; gap:9px; flex-wrap:wrap; }
+.leaderboard-view-seasons-btn { border-color:rgba(145,165,255,.42); color:#cbd5ff; }
+.leaderboard-season-current { border-color:rgba(190,255,0,.35); background:linear-gradient(120deg,rgba(190,255,0,.09),var(--surface-2)); }
+.leaderboard-season-current .leaderboard-record-heading span { color:var(--ok); }
+.leaderboard-season-card { display:grid; gap:9px; }
+.leaderboard-season-view-btn { justify-self:start; min-height:34px; padding:0 13px; border:1px solid var(--line-2); border-radius:10px; background:var(--surface-3); color:var(--lime); font:inherit; font-size:10px; font-weight:900; cursor:pointer; }
+.leaderboard-season-view-btn:hover { border-color:var(--lime); transform:translateY(-1px); }
+.leaderboard-season-entry-stats { display:flex; flex-direction:column; align-items:flex-end; gap:4px; flex-shrink:0; }
+.leaderboard-season-entry-stats strong { color:var(--lime); font-size:13px; }
+.leaderboard-season-entry-stats small { color:var(--muted); font-size:9px; white-space:nowrap; }
+.leaderboard-row.is-season-winner { border-color:var(--amber); background:linear-gradient(100deg,rgba(255,197,61,.16),var(--surface) 65%); }
+@media(max-width:560px) {
+    .leaderboard-season-actions { width:100%; display:grid; grid-template-columns:1fr; }
+    .leaderboard-season-actions .leaderboard-reset-btn { width:100%; }
+}
