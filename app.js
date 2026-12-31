@@ -7197,6 +7197,108 @@ async function resetLeaderboardSeason() {
     }
 }
 
+async function showAllLeaderboardSeasons() {
+    const modal = document.getElementById("leaderboardRecordsModal");
+    const title = document.getElementById("leaderboardRecordsTitle");
+    const body = document.getElementById("leaderboardRecordsBody");
+    if (!modal || !title || !body) return;
+    title.textContent = "ALL LEADERBOARD SEASONS";
+    body.textContent = "Loading seasons...";
+    modal.hidden = false;
+    try {
+        const snapshot = await getDocs(collection(db, "leaderboardArchives"));
+        const seasons = snapshot.docs
+            .map(item => ({ id: item.id, ...item.data() }))
+            .sort((a, b) => (a.endedAt?.toMillis?.() || 0) - (b.endedAt?.toMillis?.() || 0));
+        body.replaceChildren();
+
+        const currentSeason = document.createElement("article");
+        currentSeason.className = "leaderboard-record-card leaderboard-season-current";
+        const currentHeading = document.createElement("div");
+        currentHeading.className = "leaderboard-record-heading";
+        const currentName = document.createElement("strong");
+        currentName.textContent = "SEASON " + (seasons.length + 1) + " · CURRENT SEASON";
+        const currentStatus = document.createElement("span");
+        currentStatus.textContent = "LIVE";
+        currentHeading.append(currentName, currentStatus);
+        const currentDates = document.createElement("p");
+        currentDates.textContent = formatLeaderboardDate(leaderboardResetAtMillis || null) + " — In progress";
+        currentSeason.append(currentHeading, currentDates);
+        body.append(currentSeason);
+
+        if (!seasons.length) {
+            const empty = document.createElement("p");
+            empty.className = "community-note";
+            empty.textContent = "No completed seasons yet. The current season will appear here after it is archived.";
+            body.append(empty);
+            return;
+        }
+
+        seasons.slice().reverse().forEach((season, reverseIndex) => {
+            const seasonNumber = seasons.length - reverseIndex;
+            const card = document.createElement("article");
+            card.className = "leaderboard-record-card leaderboard-season-card";
+            const heading = document.createElement("div");
+            heading.className = "leaderboard-record-heading";
+            const name = document.createElement("strong");
+            name.textContent = "SEASON " + seasonNumber;
+            const champion = document.createElement("span");
+            champion.textContent = season.entries?.[0]?.username
+                ? "🏆 " + season.entries[0].username
+                : "COMPLETED";
+            heading.append(name, champion);
+            const dates = document.createElement("p");
+            dates.textContent = formatLeaderboardDate(season.startedAt) + " — " + formatLeaderboardDate(season.endedAt);
+            const stats = document.createElement("small");
+            stats.textContent = (Array.isArray(season.entries) ? season.entries.length : 0) + " ranked members";
+            const view = document.createElement("button");
+            view.type = "button";
+            view.className = "leaderboard-season-view-btn";
+            view.textContent = "VIEW SEASON";
+            view.addEventListener("click", () => {
+                title.textContent = "SEASON " + seasonNumber + " · FINAL TABLE";
+                body.replaceChildren();
+                const back = document.createElement("button");
+                back.type = "button";
+                back.className = "leaderboard-season-view-btn";
+                back.textContent = "← ALL SEASONS";
+                back.addEventListener("click", showAllLeaderboardSeasons);
+                body.append(back);
+                const summary = document.createElement("p");
+                summary.className = "community-note";
+                summary.textContent = formatLeaderboardDate(season.startedAt) + " — " + formatLeaderboardDate(season.endedAt);
+                body.append(summary);
+                (Array.isArray(season.entries) ? season.entries : []).slice().sort((a, b) => a.rank - b.rank).forEach(entry => {
+                    const row = document.createElement("div");
+                    row.className = "leaderboard-row" + (entry.rank === 1 ? " is-season-winner" : "");
+                    const member = document.createElement("div");
+                    member.className = "leaderboard-member";
+                    const rank = document.createElement("div");
+                    rank.className = "leaderboard-rank" + (entry.rank <= 3 ? " rank-" + entry.rank : "");
+                    rank.textContent = entry.rank === 1 ? "🏆" : "#" + entry.rank;
+                    const identity = document.createElement("strong");
+                    identity.textContent = entry.username || "Community Member";
+                    member.append(rank, identity);
+                    const details = document.createElement("div");
+                    details.className = "leaderboard-season-entry-stats";
+                    const time = document.createElement("strong");
+                    time.textContent = formatStudyDuration(Number(entry.totalSeconds) || 0);
+                    const meta = document.createElement("small");
+                    meta.textContent = (Number(entry.completedSessions) || 0) + " sessions · " + (Number(entry.studyDays) || 0) + " study days";
+                    details.append(time, meta);
+                    row.append(member, details);
+                    body.append(row);
+                });
+            });
+            card.append(heading, dates, stats, view);
+            body.append(card);
+        });
+    } catch (error) {
+        console.error("Could not load leaderboard seasons:", error);
+        body.textContent = "Could not load seasons (" + (error.code || "error") + ").";
+    }
+}
+
 async function showMemberLeaderboardRecords(uid, username) {
     const modal = document.getElementById("leaderboardRecordsModal");
     const title = document.getElementById("leaderboardRecordsTitle");
@@ -7244,6 +7346,7 @@ async function showMemberLeaderboardRecords(uid, username) {
 }
 
 document.getElementById("leaderboardResetBtn")?.addEventListener("click", resetLeaderboardSeason);
+document.getElementById("leaderboardViewSeasonsBtn")?.addEventListener("click", showAllLeaderboardSeasons);
 document.getElementById("leaderboardRecordsClose")?.addEventListener("click", () => {
     const modal = document.getElementById("leaderboardRecordsModal");
     if (modal) modal.hidden = true;
