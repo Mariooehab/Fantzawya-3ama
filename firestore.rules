@@ -1817,6 +1817,23 @@ service cloud.firestore {
       );
     }
 
+    // Sanitized time-adjustment data used only for public leaderboard totals.
+    // Detailed reasons and staff metadata remain private in studyPenalties.
+    match /leaderboardAdjustments/{adjustmentId} {
+      allow read: if signedIn();
+      allow create: if isFantzawyaAdmin()
+        && request.resource.data.keys().hasOnly(['uid', 'durationSeconds', 'adjustmentType', 'createdAt'])
+        && request.resource.data.keys().hasAll(['uid', 'durationSeconds', 'adjustmentType', 'createdAt'])
+        && request.resource.data.uid is string
+        && request.resource.data.durationSeconds is int
+        && request.resource.data.durationSeconds > 0
+        && request.resource.data.durationSeconds <= 31536000
+        && request.resource.data.adjustmentType in ['credit', 'deduction']
+        && request.resource.data.createdAt == request.time;
+      allow update: if false;
+      allow delete: if isFantzawyaAdmin();
+    }
+
     // PRIVATE ADMIN MESSAGES: senders need the dedicated permission; recipients can only mark their own messages as read.
     match /privateMessages/{messageId} {
       allow create: if hasAdminPermission('send_messages')
