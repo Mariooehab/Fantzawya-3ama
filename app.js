@@ -7129,7 +7129,7 @@ async function joinChallenge(uid, challenge) {
 /* LEADERBOARD
    Ranking everybody means reading every study session in the app, so it is NOT done at login any more:
    it runs when the Leaderboard page is opened, and the result is reused for LEADERBOARD_CACHE_MS. */
-const LEADERBOARD_CACHE_MS = 60 * 60 * 1000;
+const LEADERBOARD_CACHE_MS = 30 * 60 * 1000;
 const LEADERBOARD_STORAGE_KEY = "fantzawya.leaderboard.v2";
 const LEADERBOARD_CONTROL_REF = () => doc(db, "leaderboardControl", "current");
 let leaderboardResetAtMillis = 0;
@@ -7421,9 +7421,13 @@ async function loadOwnLeaderboardSettings(currentUid) {
 async function buildLeaderboardEntries() {
     // Load each public data source independently. A permission error in one
     // optional collection must not blank the entire leaderboard.
+    // In a reset season only the sessions that ENDED after the reset are read, so the cost no longer grows
+    // with the whole history of the website (endedAt is always a timestamp on completed sessions).
+    const seasonStart = leaderboardResetAtMillis ? Timestamp.fromMillis(leaderboardResetAtMillis) : null;
+    const seasonFilter = seasonStart ? [where("endedAt", ">=", seasonStart)] : [];
     const sourceResults = await Promise.allSettled([
-        runFirestoreOperation("read studySessions for the global leaderboard", () => getDocs(collection(db, "studySessions"))),
-        runFirestoreOperation("read studyRoomCompletions for the global leaderboard", () => getDocs(collection(db, "studyRoomCompletions"))),
+        runFirestoreOperation("read studySessions for the global leaderboard", () => getDocs(query(collection(db, "studySessions"), ...seasonFilter))),
+        runFirestoreOperation("read studyRoomCompletions for the global leaderboard", () => getDocs(query(collection(db, "studyRoomCompletions"), ...seasonFilter))),
         runFirestoreOperation("read publicProfiles for the global leaderboard", () => getDocs(collection(db, "publicProfiles"))),
         runFirestoreOperation("read public leaderboard time adjustments", () => getDocs(collection(db, "leaderboardAdjustments")))
     ]);
@@ -7438,8 +7442,10 @@ async function buildLeaderboardEntries() {
         const failed = sourceResults.slice(0, 2).find(result => result.status === "rejected");
         if (failed) throw failed.reason;
     }
+    // A session belongs to the season in which it was FINISHED. (Filtering by start time dropped study-room
+    // sessions without a start time and sessions that were running when the season was reset.)
     const records = normalizeStudyRecords(sessionsSnapshot.docs, roomSessionsSnapshot.docs)
-        .filter(record => !leaderboardResetAtMillis || getSessionStartMillis(record) >= leaderboardResetAtMillis);
+        .filter(record => !leaderboardResetAtMillis || (Number(record.endedAtMillis) || 0) >= leaderboardResetAtMillis);
     const sessionNames = new Map();
     sessionsSnapshot.forEach(item => {
         const data = item.data();
@@ -7463,8 +7469,11 @@ async function buildLeaderboardEntries() {
         if (!recordsByUser.has(record.uid)) recordsByUser.set(record.uid, []);
         recordsByUser.get(record.uid).push(record);
     });
-    // A member with a current-season time credit/deduction should still appear
-    // even if they have not completed a study session in this season yet.
+    // Everybody with a public profile takes part in every season (starting from 0), not only the members
+    // who already studied or were adjusted in it. Hidden/private members are filtered out below.
+    profiles.forEach((profile, uid) => {
+        if (!recordsByUser.has(uid)) recordsByUser.set(uid, []);
+    });
     seasonAdjustmentsByUser.forEach((_, uid) => {
         if (!recordsByUser.has(uid)) recordsByUser.set(uid, []);
     });
@@ -7487,6 +7496,29 @@ async function buildLeaderboardEntries() {
         })
         .sort((a, b) => b.stats.totalSeconds - a.stats.totalSeconds || a.username.localeCompare(b.username))
         .slice(0, LEADERBOARD_CACHE_SIZE);
+}
+
+/* Members who hid themselves (or made the account private) AFTER the cached leaderboard was built would
+   otherwise stay visible for the whole cache lifetime. Two tiny equality queries (they return only the hidden
+   members, normally a handful) are re-checked every couple of minutes and applied on top of the cache. */
+const HIDDEN_MEMBERS_TTL_MS = 2 * 60 * 1000;
+let hiddenMembersCache = { at: 0, uids: new Set() };
+
+async function getHiddenLeaderboardUids(forceRefresh = false) {
+    if (!forceRefresh && Date.now() - hiddenMembersCache.at < HIDDEN_MEMBERS_TTL_MS) return hiddenMembersCache.uids;
+    const results = await Promise.allSettled([
+        getDocs(query(collection(db, "publicProfiles"), where("showMeOnLeaderboard", "==", false))),
+        getDocs(query(collection(db, "publicProfiles"), where("isPrivate", "==", true)))
+    ]);
+    const uids = new Set();
+    let anySucceeded = false;
+    results.forEach(result => {
+        if (result.status !== "fulfilled") return;
+        anySucceeded = true;
+        result.value.docs.forEach(item => uids.add(item.id));
+    });
+    if (anySucceeded) hiddenMembersCache = { at: Date.now(), uids };
+    return hiddenMembersCache.uids;
 }
 
 /* cachedOnly: just redraw from what is already loaded (used after block / unblock), never hit the network. */
@@ -7523,9 +7555,10 @@ async function loadWeeklyLeaderboard(currentUid, { cachedOnly = false, forceRefr
         }
         if (!entries || auth.currentUser?.uid !== currentUid) return;
         const blockedUids = await getBlockedMemberUids(currentUid);
+        const hiddenUids = await getHiddenLeaderboardUids(forceRefresh).catch(() => new Set());
         if (auth.currentUser?.uid !== currentUid) return;
         const ranked = entries
-            .filter(member => !blockedUids.has(member.uid))
+            .filter(member => !blockedUids.has(member.uid) && !hiddenUids.has(member.uid))
             .filter(member => member.uid !== currentUid || (leaderboardVisibilityEnabled && !accountPrivateEnabled))
             .slice(0, 10)
             .map(member => member.uid === currentUid && member.username === "Community Member" && currentProfile?.username
@@ -7727,7 +7760,8 @@ async function toggleLeaderboardVisibility() {
         leaderboardVisibilityEnabled = nextVisibility;
         updateLeaderboardVisibilityButton(nextVisibility);
         invalidateLeaderboardCache();
-        await loadWeeklyLeaderboard(user.uid);
+        hiddenMembersCache = { at: 0, uids: new Set() };
+        await loadWeeklyLeaderboard(user.uid, { forceRefresh: true });
     } catch (error) {
         console.error("Could not update leaderboard visibility:", error);
         updateLeaderboardVisibilityButton(leaderboardVisibilityEnabled);
