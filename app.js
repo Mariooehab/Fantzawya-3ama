@@ -7140,10 +7140,15 @@ function isWebsiteOwner() {
 }
 
 async function loadLeaderboardResetState() {
-    const snapshot = await getDoc(LEADERBOARD_CONTROL_REF());
-    leaderboardResetAtMillis = snapshot.exists()
-        ? (snapshot.data().resetAt?.toMillis?.() || 0)
-        : 0;
+    try {
+        const snapshot = await getDoc(LEADERBOARD_CONTROL_REF());
+        leaderboardResetAtMillis = snapshot.exists()
+            ? (snapshot.data().resetAt?.toMillis?.() || 0)
+            : 0;
+    } catch (error) {
+        console.error("Could not read leaderboard season control; using the current default season:", error);
+        leaderboardResetAtMillis = 0;
+    }
     leaderboardResetLoaded = true;
     const resetButton = document.getElementById("leaderboardResetBtn");
     if (resetButton) resetButton.hidden = !isWebsiteOwner();
@@ -7414,12 +7419,25 @@ async function loadOwnLeaderboardSettings(currentUid) {
 
 /* The expensive part: reads ALL studySessions, studyRoomCompletions and publicProfiles. */
 async function buildLeaderboardEntries() {
-    const [sessionsSnapshot, roomSessionsSnapshot, profilesSnapshot, adjustmentsSnapshot] = await Promise.all([
+    // Load each public data source independently. A permission error in one
+    // optional collection must not blank the entire leaderboard.
+    const sourceResults = await Promise.allSettled([
         runFirestoreOperation("read studySessions for the global leaderboard", () => getDocs(collection(db, "studySessions"))),
         runFirestoreOperation("read studyRoomCompletions for the global leaderboard", () => getDocs(collection(db, "studyRoomCompletions"))),
         runFirestoreOperation("read publicProfiles for the global leaderboard", () => getDocs(collection(db, "publicProfiles"))),
         runFirestoreOperation("read public leaderboard time adjustments", () => getDocs(collection(db, "leaderboardAdjustments")))
     ]);
+    const sourceNames = ["studySessions", "studyRoomCompletions", "publicProfiles", "leaderboardAdjustments"];
+    const snapshots = sourceResults.map((result, index) => {
+        if (result.status === "fulfilled") return result.value;
+        console.error("Leaderboard source unavailable: " + sourceNames[index], result.reason);
+        return { docs: [], forEach: () => {} };
+    });
+    const [sessionsSnapshot, roomSessionsSnapshot, profilesSnapshot, adjustmentsSnapshot] = snapshots;
+    if (!sessionsSnapshot.docs.length && !roomSessionsSnapshot.docs.length) {
+        const failed = sourceResults.slice(0, 2).find(result => result.status === "rejected");
+        if (failed) throw failed.reason;
+    }
     const records = normalizeStudyRecords(sessionsSnapshot.docs, roomSessionsSnapshot.docs)
         .filter(record => !leaderboardResetAtMillis || getSessionStartMillis(record) >= leaderboardResetAtMillis);
     const sessionNames = new Map();
