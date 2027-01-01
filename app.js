@@ -7407,7 +7407,7 @@ async function buildLeaderboardEntries() {
         runFirestoreOperation("read studySessions for the global leaderboard", () => getDocs(collection(db, "studySessions"))),
         runFirestoreOperation("read studyRoomCompletions for the global leaderboard", () => getDocs(collection(db, "studyRoomCompletions"))),
         runFirestoreOperation("read publicProfiles for the global leaderboard", () => getDocs(collection(db, "publicProfiles"))),
-        runFirestoreOperation("read study-time adjustments for the current leaderboard season", () => getDocs(collection(db, "studyPenalties")))
+        runFirestoreOperation("read public leaderboard time adjustments", () => getDocs(collection(db, "leaderboardAdjustments")))
     ]);
     const records = normalizeStudyRecords(sessionsSnapshot.docs, roomSessionsSnapshot.docs)
         .filter(record => !leaderboardResetAtMillis || getSessionStartMillis(record) >= leaderboardResetAtMillis);
@@ -9322,6 +9322,13 @@ async function fantzawyaOpenAdminPanel() {
                             issuerRole,
                             createdAt: serverTimestamp()
                         });
+                        // Publish only the numeric fields needed by the public leaderboard.
+                        transaction.set(doc(db, "leaderboardAdjustments", adjustmentRef.id), {
+                            uid: targetUid,
+                            durationSeconds,
+                            adjustmentType,
+                            createdAt: serverTimestamp()
+                        });
                     });
 
                     await getDoc(profileRef).catch(() => null); // sync the live listeners
@@ -9881,6 +9888,7 @@ async function fantzawyaOpenAdminPanel() {
                         const field = isCredit ? "studyTimeCreditSeconds" : "studyTimePenaltySeconds";
                         const current = Math.max(0, Math.floor(Number(profileSnapshot.data()[field]) || 0));
                         transaction.delete(penaltyRef);
+                        transaction.delete(doc(db, "leaderboardAdjustments", penalty.id));
                         transaction.set(profileRef, {
                             [field]: Math.max(0, current - durationSeconds),
                             [isCredit ? "studyTimeCreditUpdatedAt" : "studyTimePenaltyUpdatedAt"]: serverTimestamp()
