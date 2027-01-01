@@ -3898,13 +3898,24 @@ async function openFriendProfile(person, favorite) {
 
 async function getBlockedMemberUids(uid = auth.currentUser?.uid) {
     if (!uid) return new Set();
-    const [outgoing, incoming] = await Promise.all([
+    const blocked = new Set();
+    // Each query is isolated: a rules/index issue in one direction must not
+    // prevent the public leaderboard from rendering for the signed-in member.
+    const results = await Promise.allSettled([
         getDocs(query(collection(db, "blocks"), where("blockerUid", "==", uid))),
         getDocs(query(collection(db, "blocks"), where("blockedUid", "==", uid)))
     ]);
-    const blocked = new Set();
-    outgoing.forEach(item => blocked.add(item.data().blockedUid));
-    incoming.forEach(item => blocked.add(item.data().blockerUid));
+    results.forEach((result, index) => {
+        if (result.status !== "fulfilled") {
+            console.warn("Could not load " + (index === 0 ? "outgoing" : "incoming") + " leaderboard block list:", result.reason);
+            return;
+        }
+        result.value.forEach(item => {
+            const data = item.data() || {};
+            const otherUid = index === 0 ? data.blockedUid : data.blockerUid;
+            if (typeof otherUid === "string" && otherUid && otherUid !== uid) blocked.add(otherUid);
+        });
+    });
     return blocked;
 }
 
